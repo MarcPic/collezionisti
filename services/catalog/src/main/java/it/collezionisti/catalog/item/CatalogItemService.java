@@ -1,5 +1,7 @@
 package it.collezionisti.catalog.item;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -24,5 +26,9 @@ class CatalogItemService {
     CatalogItem findById(String id) {
         return repository.findById(id)
                 .orElseThrow(() -> new CatalogItemNotFoundException(id));
+    }
+
+    Page<CatalogItem> findAll(Pageable pageable) {
+        return repository.findAll(pageable);
     }
 }

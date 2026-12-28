@@ -745,3 +745,16 @@ Issue 11, branch `11-read-item`: `GET /api/v1/items/{id}`.
 - **Due errori fatti e corretti:** restituire direttamente l'`Optional` ([guida Java](java.md#9-optional)) e usare `@RequestParam` al posto di `@PathVariable` ([passo 10](spring-boot.md#da-dove-arriva-il-dato)).
 
 I test nuovi sono due, uno per la scheda che esiste e uno per quella che non c'è. Rimettendo `@RequestParam` falliscono entrambi; togliendo la gestione dell'errore fallisce il secondo.
+
+### 28 dicembre 2026: elencare le schede
+
+Issue 13, branch `13-list-items`: `GET /api/v1/items`, con `page` e `size` facoltativi.
+
+- **Pagine da 20 schede**, al massimo 100: il limite predefinito di Spring, 2000, è troppo alto per un elenco da mostrare. Si cambia in `application.yaml`, con `spring.data.web.pageable.max-page-size`.
+- **Ordine per nome e poi per id**: due schede possono avere lo stesso nome, e senza un secondo criterio potrebbero scambiarsi di posto tra una pagina e l'altra.
+- **Un'operazione per riga** nel controller: la prima versione, più corta, era difficile da leggere.
+- **Errore fatto e corretto:** chiamare `findAll()` senza passare `pageable`, che restituisce sempre tutto ([passo 22](spring-boot-parte-3.md#passo-22-diecimila-libri)).
+
+I test nuovi sono tre: pagine in ordine, elenco vuoto, limite. Togliendo l'ordine fallisce il primo, togliendo il limite fallisce il terzo.
+
+Da decidere: oggi si può creare due volte la stessa scheda.

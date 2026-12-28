@@ -1,6 +1,10 @@
 package it.collezionisti.catalog.item;
 
 import jakarta.validation.Valid;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.web.PageableDefault;
+import org.springframework.data.web.PagedModel;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -32,5 +36,13 @@ class CatalogItemController {
     CatalogItemResponse findById(@PathVariable String id) {
         CatalogItem item = service.findById(id);
         return CatalogItemResponse.from(item);
+    }
+
+    @GetMapping
+    PagedModel<CatalogItemResponse> findAll(
+            @PageableDefault(size = 20, sort = {"name", "id"}) Pageable pageable) {
+        Page<CatalogItem> items = service.findAll(pageable);
+        Page<CatalogItemResponse> responses = items.map(item -> CatalogItemResponse.from(item));
+        return new PagedModel<>(responses);
     }
 }
