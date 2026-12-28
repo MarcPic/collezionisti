@@ -26,5 +26,19 @@ services:
       start_period: 60s
       start_interval: 2s
 
+  catalog:
+    build: services/catalog
+    image: collezionisti/catalog:dev
+    # Parte solo se richiesto: durante lo sviluppo il Catalogo gira sul Mac, sulla stessa porta.
+    profiles: [app]
+    environment:
+      # Tra container ci si chiama per nome: "mongodb", non "localhost".
+      CATALOG_MONGODB_URI: mongodb://catalog:${MONGO_CATALOG_PASSWORD}@mongodb:27017/catalog
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      mongodb:
+        condition: service_healthy
+
 volumes:
   mongodb-data:

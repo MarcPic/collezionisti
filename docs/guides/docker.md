@@ -55,6 +55,27 @@ Un container ha una rete sua. `127.0.0.1:27017:27017` si legge: indirizzo del Ma
 
 "Avviato" non significa "pronto": MongoDB impiega qualche secondo prima di accettare dati. L'healthcheck è un controllo che Docker ripete per saperlo. Il container è `starting`, poi `healthy`, oppure `unhealthy` se i controlli falliscono.
 
+### Un microservizio deve stare in un container?
+
+Sono due cose diverse:
+
+- **microservizio** dice come è diviso il sistema: un programma piccolo, con un compito solo e un database suo;
+- **container** dice come il programma viene distribuito e avviato.
+
+Il Catalogo è un microservizio anche quando lo avvii sul Mac con `./mvnw spring-boot:run`. Su un server però lo si mette in un container, così parte uguale ovunque, senza installare Java a mano.
+
+    Mentre sviluppi                       Su un server
+
+    Mac                                   Docker
+     +-- Catalogo (./mvnw)                 +-- container Catalogo
+     |      | localhost:27017              |      | mongodb:27017
+     +-- Docker                            +-- container MongoDB
+            +-- container MongoDB
+
+Sul Mac conviene il primo modo: dopo una modifica basta riavviare il programma, senza ricostruire un'immagine.
+
+Tra i due casi **il codice non cambia**, cambia solo l'indirizzo di MongoDB. Dentro un container `localhost` indica il container stesso, non il Mac: gli altri si raggiungono con il loro nome, come `mongodb`. Per questo l'indirizzo sta nella variabile `CATALOG_MONGODB_URI` e non nel codice.
+
 ## 3. Il replica set di MongoDB
 
 È un gruppo di MongoDB con gli stessi dati. Uno è il **primario** e riceve le scritture, gli altri le copiano e possono prenderne il posto.
@@ -86,6 +107,47 @@ Compose legge le variabili dal file `.env`:
 - `${NOME:-27017}`: facoltativa; se manca o è vuota, usa `27017`.
 
 Tempi dell'healthcheck: nei primi 60 secondi (`start_period`) controlla ogni 2 (`start_interval`) e gli errori non contano. Poi controlla ogni 10 (`interval`) e dopo 5 errori di fila (`retries`) il container diventa `unhealthy`.
+
+Il servizio `catalog` ha tre righe in più:
+
+| Riga | Significato |
+|---|---|
+| `build` | Cartella con il `Dockerfile`: l'immagine la costruiamo noi, non si scarica |
+| `profiles: [app]` | Parte solo se lo si nomina. Sul Mac il Catalogo usa la stessa porta 8080, e insieme non possono stare |
+| `depends_on` con `service_healthy` | Parte solo quando MongoDB è pronto |
+
+### `services/catalog/Dockerfile`
+
+È la **ricetta** per costruire l'immagine del Catalogo:
+
+    Dockerfile  --docker build-->  immagine  --docker run-->  container
+    la ricetta                     il pacchetto pronto        il programma acceso
+
+Per compilare servono Maven, il compilatore e il codice; per eseguire basta Java. Per questo ha **due fasi**, e la prima si butta:
+
+    Fase 1, "build"                    Fase 2, immagine finale
+    JDK + Maven + codice               solo Java (JRE)
+            |                                 |
+       crea app.jar    ---- copia ---->    app.jar
+
+| Istruzione | Significato |
+|---|---|
+| `FROM immagine AS nome` | Da quale immagine partire. Un secondo `FROM` ricomincia da zero |
+| `WORKDIR /app` | Cartella di lavoro, come un `cd` |
+| `COPY a b` | Copia dal Mac all'immagine |
+| `COPY --from=build a b` | Copia dalla fase chiamata `build` |
+| `RUN comando` | Esegue un comando **mentre si costruisce** l'immagine |
+| `USER catalog` | Da qui in poi non è più amministratore. Se il programma avesse una falla, i danni sarebbero limitati |
+| `EXPOSE 8080` | Dichiara la porta usata: è un'informazione, non la apre |
+| `ENTRYPOINT [...]` | Il comando eseguito **quando il container si avvia** |
+
+**L'ordine conta.** Docker conserva il risultato di ogni riga (uno **strato**) e lo riusa finché ciò che copia non cambia. Le librerie si copiano prima del codice perché cambiano di rado: dopo una modifica al codice la ricostruzione richiede pochi secondi invece di riscaricare tutto.
+
+**I test non girano qui** (`-DskipTests`): hanno bisogno di Docker, che dentro una costruzione non c'è. Li esegue la CI subito prima.
+
+### `services/catalog/.dockerignore`
+
+Dice cosa **non** mandare a Docker. Esclude tutto (`*`) e riammette con `!` solo ciò che serve a compilare. Così un file con password non può finire nell'immagine per sbaglio.
 
 ### `infra/mongodb/start.sh`
 
@@ -157,6 +219,22 @@ Dopo un `docker compose down -v` l'utente sparisce insieme ai dati: rilancia sol
 docker compose down
 ```
 
+**Per provare il Catalogo in un container**, prima spegni quello sul Mac con `Ctrl + C`. Poi:
+
+```bash
+docker compose up -d --build --wait catalog
+docker compose logs catalog
+docker compose stop catalog
+```
+
+1. `up ... catalog` lo avvia, insieme a MongoDB se è spento. `--build` ricostruisce l'immagine con il codice attuale: senza, resterebbe quella vecchia.
+2. `logs` mostra i messaggi che sul Mac vedresti nel terminale; con `-f` li segue in diretta.
+3. `stop` lo spegne e libera la porta 8080.
+
+Aspetta un paio di secondi prima di chiamarlo: Compose sa che il container è acceso, non che Spring ha finito di partire. Le schede sono quelle di sempre, perché il database è lo stesso.
+
+Serve per controllare che l'immagine funzioni. Per lavorare ogni giorno resta più comodo [avviarlo sul Mac](spring-boot-riferimento.md#avviare-il-catalogo-sul-mac).
+
 **Per guardare i dati con Compass**, crea una connessione con questo indirizzo, mettendo la password scritta in `.env`:
 
     mongodb://admin:PASSWORD@localhost:27017/?directConnection=true
@@ -187,7 +265,8 @@ docker compose down
 | Comando | Cosa fa |
 |---|---|
 | `docker ps` | Container in esecuzione di tutti i progetti; `-a` anche quelli fermi |
-| `docker images` | Immagini scaricate |
+| `docker images` | Immagini scaricate o costruite |
+| `docker build -t NOME:VERSIONE CARTELLA` | Costruisce un'immagine dal `Dockerfile` di quella cartella; `-t` le dà il nome |
 | `docker volume ls` | Volumi |
 | `docker stats` | Memoria e CPU usate, in diretta; si esce con `Ctrl + C` |
 | `docker system df` | Spazio occupato sul disco |
@@ -200,7 +279,10 @@ I comandi `prune` eliminano ciò che Docker considera inutilizzato, in **tutti**
 |---|---|
 | `failed to connect to the docker API` | Docker Desktop è spento: `open -a Docker` |
 | `required variable ... is missing a value` | Manca `.env` o una variabile è vuota |
-| `port is already allocated` o `address already in use` | La porta è occupata: cambia `MONGO_PORT` in `.env` |
+| `port is already allocated` o `address already in use` sulla 27017 | La porta è occupata: cambia `MONGO_PORT` in `.env` |
+| Lo stesso errore sulla 8080 | Il Catalogo è già acceso sul Mac: fermalo con `Ctrl + C` |
+| Il container del Catalogo risponde con il codice vecchio | Manca `--build`: `docker compose up -d --build --wait catalog` |
+| Il Catalogo nel container non trova MongoDB | Nell'indirizzo c'è `localhost`, che lì indica il container stesso: ci vuole `mongodb` |
 | Il container resta `unhealthy` | Leggi `docker compose logs --tail 50 mongodb` |
 | Il container diventa `unhealthy` dopo un cambio di branch o un merge | Git può eliminare e ricreare `infra/mongodb`: il container resta collegato alla cartella vecchia, ormai vuota, e non trova più lo script di controllo. Ricrealo con `docker compose up -d --force-recreate --wait`; i dati restano nel volume |
 | `Authentication failed` con l'utente `catalog` | L'utente non esiste ancora o la password in `.env` è cambiata: `docker compose up -d --wait` e poi rilancia `create-users.js` (sezione 5) |
@@ -229,3 +311,14 @@ Issue 7, branch `7-create-item`.
 Prove fatte su un MongoDB temporaneo: l'utente legge, scrive e crea indici in `catalog`; negli altri database riceve `not authorized`; con la password errata non entra; rilanciando lo script dopo aver cambiato la password, quella vecchia smette di funzionare.
 
 Sul database del progetto l'utente è stato creato con i tre comandi della sezione 5. Controllo finale: entra come `catalog`, ha solo `readWrite` su `catalog`, altrove è respinto.
+
+### 28 dicembre 2026: il Catalogo in un container
+
+Issue 21, branch `21-catalog-container`.
+
+- **Immagine in due fasi**, con versione precisa di Java, la stessa del Mac, e utente senza privilegi. Pesa circa 511 MB.
+- **Profilo `app` in Compose**, così il comando di ogni giorno continua ad avviare solo MongoDB.
+- **Nessun healthcheck in Compose per il Catalogo**: nessun altro container deve ancora aspettarlo, e nell'immagine non c'è `curl`. L'indirizzo `/actuator/health` esiste già per quando servirà.
+- **La CI costruisce l'immagine** a ogni pull request, dopo i test.
+
+Prove fatte: il container crea ed elenca schede; senza `CATALOG_MONGODB_URI` non parte; si spegne in modo ordinato; nella `GET` si ritrovano le schede create quando girava sul Mac.

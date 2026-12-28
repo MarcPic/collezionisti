@@ -29,3 +29,6 @@ jobs:
 
       - name: Esegui i test
         run: ./mvnw --batch-mode verify
+
+      - name: Costruisci l'immagine Docker
+        run: docker build --tag collezionisti/catalog:ci .

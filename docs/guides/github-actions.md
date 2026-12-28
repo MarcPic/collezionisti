@@ -93,7 +93,7 @@ Senza `branches: [main]`, un push su un branch con la pull request rispetterebbe
 
 ## 4. Il nostro file spiegato
 
-`.github/workflows/catalog.yml` esegue i test del Catalogo.
+`.github/workflows/catalog.yml` esegue i test del Catalogo e controlla che la sua immagine Docker si costruisca.
 
 | Riga | Perché |
 |---|---|
@@ -105,6 +105,10 @@ Senza `branches: [main]`, un push su un branch con la pull request rispetterebbe
 | `actions/setup-java@v6` | Installa Java 25 Temurin, lo stesso del Mac |
 | `cache: maven` | Conserva le librerie tra un'esecuzione e l'altra, per non riscaricarle |
 | `./mvnw --batch-mode verify` | Lo stesso comando del Mac. `--batch-mode` toglie barre di avanzamento e domande |
+
+| `docker build --tag ... .` | Costruisce l'immagine dal `Dockerfile`. Il punto finale è la cartella attuale. L'immagine non viene pubblicata: per ora interessa solo che si costruisca |
+
+I passi vanno in ordine: se i test falliscono, l'immagine non viene nemmeno costruita.
 
 Non servono `.env` né password: i test accendono un MongoDB temporaneo con Testcontainers, e Docker su quei computer c'è già.
 
@@ -118,8 +122,9 @@ Nella pull request si vede **una riga sola**, `Catalogo / Test`, perché il lavo
             +-- Installa Java
             +-- Esegui i test
                   +-- CatalogApplicationTests    1 test
-                  +-- CatalogItemApiTest        10 test
+                  +-- CatalogItemApiTest        15 test
                   +-- CatalogItemServiceTest     1 test
+            +-- Costruisci l'immagine Docker
 
 La riga è verde solo se passano tutti: ne basta uno sbagliato per farla diventare rossa.
 
@@ -127,8 +132,8 @@ La riga è verde solo se passano tutti: ne basta uno sbagliato per farla diventa
 
 Se va tutto bene, Maven scrive quanti test ha eseguito per ogni classe:
 
-    Tests run: 10, Failures: 0, Errors: 0, Skipped: 0 -- in ...CatalogItemApiTest
-    Tests run: 12, Failures: 0, Errors: 0, Skipped: 0
+    Tests run: 15, Failures: 0, Errors: 0, Skipped: 0 -- in ...CatalogItemApiTest
+    Tests run: 17, Failures: 0, Errors: 0, Skipped: 0
     BUILD SUCCESS
 
 Se qualcosa fallisce, scrive **quale** test, a quale riga e perché:
@@ -207,3 +212,7 @@ Issue 15, branch `15-ci`.
 - **Prova di errore:** tolto apposta `.strip()` dal service e inviato senza lanciare i test. Il controllo è diventato rosso in 40 secondi e indicava il test giusto.
 - Annullato con `git revert HEAD --no-edit`, che crea un commit opposto senza cancellare la storia. Dopo il push è tornato verde.
 - Un controllo rosso avvisava ma non impediva il merge: abbiamo creato il ruleset `Protezione di main`. Al primo salvataggio mancavano le due regole più importanti, pull request e controlli: conviene sempre rileggere la regola dopo averla salvata.
+
+### 28 dicembre 2026: controllo dell'immagine
+
+Issue 21, branch `21-catalog-container`. Aggiunto il passo che costruisce l'immagine del Catalogo. Sta nello stesso lavoro `Test`, così la regola su `main` lo comprende già senza modifiche.
