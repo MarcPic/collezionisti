@@ -38,15 +38,17 @@ class CatalogItemApiTest {
                   "name": "2 euro",
                   "category": "COIN",
                   "year": 2015,
-                  "originalValue": { "amount": 2, "currency": "euro" }
+                  "originalValue": { "amount": 2, "currency": "euro" },
+                  "coin": { "country": "Italia" }
                 }
                 """);
 
         assertThat(response).hasStatus(HttpStatus.CREATED);
         assertThat(response).bodyJson().extractingPath("$.name").isEqualTo("2 euro");
+        assertThat(response).bodyJson().extractingPath("$.coin.country").isEqualTo("Italia");
         assertThat(repository.findAll())
-                .extracting(CatalogItem::name)
-                .containsExactly("2 euro");
+                .extracting(CatalogItem::coin)
+                .containsExactly(new CoinDetails("Italia"));
     }
 
     @Test
@@ -55,12 +57,16 @@ class CatalogItemApiTest {
                 {
                   "name": "One Piece 1",
                   "category": "MANGA",
-                  "originalValue": { "amount": 5.20, "currency": "euro" }
+                  "originalValue": { "amount": 5.20, "currency": "euro" },
+                  "manga": { "volume": 1, "publisher": "Star Comics" }
                 }
                 """);
 
         assertThat(response).hasStatus(HttpStatus.CREATED);
-        assertThat(repository.count()).isEqualTo(1);
+        assertThat(response).bodyJson().extractingPath("$.manga.volume").isEqualTo(1);
+        assertThat(repository.findAll())
+                .extracting(CatalogItem::manga)
+                .containsExactly(new MangaDetails(1, "Star Comics"));
     }
 
     @Test
@@ -85,6 +91,47 @@ class CatalogItemApiTest {
     }
 
     @Test
+    void rejectsACoinWithoutCountry() {
+        MvcTestResult response = post("""
+                {
+                  "name": "2 euro",
+                  "category": "COIN",
+                  "originalValue": { "amount": 2, "currency": "euro" },
+                  "coin": { "country": " " }
+                }
+                """);
+
+        assertRejected(response, "Il paese è obbligatorio");
+    }
+
+    @Test
+    void rejectsInvalidMangaDetails() {
+        MvcTestResult response = post("""
+                {
+                  "name": "One Piece 1",
+                  "category": "MANGA",
+                  "originalValue": { "amount": 5.20, "currency": "euro" },
+                  "manga": { "volume": -1 }
+                }
+                """);
+
+        assertRejected(response, "Il volume non può essere negativo. L'editore è obbligatorio");
+    }
+
+    @Test
+    void rejectsDetailsThatDoNotMatchTheCategory() {
+        MvcTestResult response = post("""
+                {
+                  "name": "2 euro",
+                  "category": "COIN",
+                  "originalValue": { "amount": 2, "currency": "euro" }
+                }
+                """);
+
+        assertRejected(response, "Una moneta richiede solo il gruppo coin, un manga solo il gruppo manga");
+    }
+
+    @Test
     void rejectsAnUnknownCategory() {
         MvcTestResult response = post("""
                 {
@@ -101,12 +148,25 @@ class CatalogItemApiTest {
     @Test
     void readsAnItem() {
         OriginalValue value = new OriginalValue(new BigDecimal("2"), "euro");
-        CatalogItem saved = repository.save(new CatalogItem(null, "2 euro", Category.COIN, 2015, value));
+        CatalogItem saved = repository.save(
+                new CatalogItem(null, "2 euro", Category.COIN, 2015, value, new CoinDetails("Italia"), null));
 
         MvcTestResult response = get(saved.id());
 
         assertThat(response).hasStatus(HttpStatus.OK);
         assertThat(response).bodyJson().extractingPath("$.name").isEqualTo("2 euro");
+    }
+
+    @Test
+    void readsAnItemSavedBeforeDetailsExisted() {
+        OriginalValue value = new OriginalValue(new BigDecimal("2"), "euro");
+        CatalogItem saved = repository.save(
+                new CatalogItem(null, "2 euro", Category.COIN, 2015, value, null, null));
+
+        MvcTestResult response = get(saved.id());
+
+        assertThat(response).hasStatus(HttpStatus.OK);
+        assertThat(response).bodyJson().extractingPath("$.coin").isNull();
     }
 
     @Test
@@ -156,7 +216,8 @@ class CatalogItemApiTest {
                 {
                   "name": " 2 euro ",
                   "category": "COIN",
-                  "originalValue": { "amount": 2, "currency": "euro" }
+                  "originalValue": { "amount": 2, "currency": "euro" },
+                  "coin": { "country": "Italia" }
                 }
                 """);
 
@@ -173,7 +234,8 @@ class CatalogItemApiTest {
                 {
                   "name": "2 euro",
                   "category": "COIN",
-                  "originalValue": { "amount": 2, "currency": "euro" }
+                  "originalValue": { "amount": 2, "currency": "euro" },
+                  "coin": { "country": "Italia" }
                 }
                 """);
 
@@ -186,6 +248,23 @@ class CatalogItemApiTest {
         CatalogItem saved = saveItemNamed("2 euro");
 
         MvcTestResult response = put(saved.id(), "{}");
+
+        assertThat(response).hasStatus(HttpStatus.BAD_REQUEST);
+        assertThat(repository.findAll()).containsExactly(saved);
+    }
+
+    @Test
+    void keepsTheItemWhenTheNewDetailsDoNotMatchTheCategory() {
+        CatalogItem saved = saveItemNamed("2 euro");
+
+        MvcTestResult response = put(saved.id(), """
+                {
+                  "name": "2 euro",
+                  "category": "MANGA",
+                  "originalValue": { "amount": 2, "currency": "euro" },
+                  "coin": { "country": "Italia" }
+                }
+                """);
 
         assertThat(response).hasStatus(HttpStatus.BAD_REQUEST);
         assertThat(repository.findAll()).containsExactly(saved);
@@ -252,7 +331,8 @@ class CatalogItemApiTest {
 
     private CatalogItem saveItemNamed(String name) {
         OriginalValue value = new OriginalValue(new BigDecimal("2"), "euro");
-        return repository.save(new CatalogItem(null, name, Category.COIN, 2015, value));
+        return repository.save(
+                new CatalogItem(null, name, Category.COIN, 2015, value, new CoinDetails("Italia"), null));
     }
 
     private MvcTestResult list(String query) {

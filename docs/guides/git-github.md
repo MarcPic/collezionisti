@@ -216,7 +216,10 @@ gh pr view --web
 
 ```bash
 gh pr merge --squash --delete-branch
+git fetch --prune
 ```
+
+Il secondo comando toglie dal Mac il ricordo del branch appena eliminato online ([perché serve](#a-cosa-serve---prune)).
 
 **10. Controlla.** La issue deve risultare chiusa e la modifica deve comparire nella storia.
 
@@ -326,6 +329,20 @@ Online troverai spesso `git checkout NOME` e `git checkout -b NOME`: è il modo 
 | `git push` | Carica i commit del branch attuale |
 | `git push -u origin HEAD` | Primo push di un branch: lo crea online con lo stesso nome e imposta l'upstream |
 | `git remote -v` | Mostra gli indirizzi dei remote |
+
+#### A cosa serve `--prune`
+
+Il Mac tiene un promemoria di ogni branch visto su GitHub, con un nome che inizia per `origin/`. Quando il branch viene eliminato online il promemoria resta, perché `git fetch` da solo aggiunge e aggiorna, ma non toglie. *Prune* significa "potare": taglia i promemoria dei branch che online non esistono più.
+
+    dopo il merge          GitHub: main    Mac: origin/main, origin/23-search-items
+    git fetch              GitHub: main    Mac: origin/main, origin/23-search-items
+    git fetch --prune      GitHub: main    Mac: origin/main
+
+Quando trova qualcosa da togliere lo scrive; se non scrive niente, era già tutto in ordine:
+
+    - [deleted]         (none)     -> origin/23-search-items
+
+Per vedere i promemoria: `git branch -r` (`-r` sta per *remote*). Il comando non elimina niente su GitHub e non tocca né i tuoi file né i tuoi branch locali. Se lo salti non si rompe nulla: l'elenco si riempie solo di nomi vecchi.
 
 `git push --force` sovrascrive la storia online e può cancellare il lavoro altrui. Non usarlo su `main`.
 

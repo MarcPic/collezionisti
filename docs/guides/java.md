@@ -217,6 +217,41 @@ String message = greeter.greet("Anna");
 
 Nel progetto le useremo soprattutto per i repository, dove l'implementazione la scrive Spring. Per una classe normale con una sola implementazione l'interfaccia è un file in più senza vantaggi.
 
+### "È un" oppure "ha un"
+
+Una moneta ha un paese, un manga ha un volume. Ci sono due modi per dirlo.
+
+**Ereditarietà, "è un":** la moneta *è un* pezzo, quindi ci sono tanti tipi quante le categorie. Un record non può usare `extends`: può essere "figlio" solo di un'interfaccia.
+
+**Composizione, "ha un":** c'è un tipo solo, che *ha* un gruppo di dati dentro.
+
+```text
+ereditarietà                 composizione
+
+      Piece                  Item
+     /     \                  ├─ name
+  Coin    Manga               ├─ coin  → CoinDetails   (country)
+                              └─ manga → MangaDetails  (volume)
+```
+
+```java
+interface Piece { String name(); }
+record Coin(String name, String country) implements Piece { }
+
+record CoinDetails(String country) { }
+record Item(String name, CoinDetails coin) { }
+
+Piece piece = new Coin("2 euro", "Italia");
+Item item = new Item("2 euro", new CoinDetails("Italia"));
+
+IO.println(piece.name());
+IO.println(item.coin().country());
+```
+
+Stampa `2 euro` e `Italia`. Se aggiungi `piece.country()` non si compila: `Piece` promette solo `name()`, e per arrivare al paese devi prima controllare che il pezzo sia una `Coin`.
+
+L'ereditarietà conviene quando i figli **si comportano** in modo diverso; la composizione quando cambiano solo i **dati**.
+
 ## 8. Liste, mappe e stream
 
 ```java

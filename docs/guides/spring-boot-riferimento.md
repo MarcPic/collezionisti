@@ -345,10 +345,30 @@ Le regole di validazione più usate:
 | `@NotBlank` | Testo presente e non fatto solo di spazi |
 | `@Size(max = 100)` | Lunghezza massima |
 | `@Positive` | Maggiore di zero |
+| `@PositiveOrZero` | Zero o maggiore |
 | `@Min(1)`, `@Max(10)` | Limiti numerici |
 | `@Valid` | Controlla anche l'oggetto contenuto |
 
 `@Positive` da sola **accetta `null`**: controlla il valore solo se c'è. Per questo l'anno è facoltativo. Per renderlo obbligatorio servirebbe anche `@NotNull`.
+
+**Un oggetto dentro la richiesta** viene controllato solo se il suo campo ha `@Valid`. Se lo dimentichi il programma si compila, ma le regole al suo interno non valgono. Nel Catalogo:
+
+```java
+record CatalogItemRequest(
+        ...
+        @Valid CoinDetails coin,
+        @Valid MangaDetails manga) {
+}
+```
+
+Qui `@NotNull` manca apposta: un manga non ha `coin`. Se il campo è `null`, `@Valid` non controlla niente.
+
+**Una regola che riguarda più campi insieme** va nel service. "Una moneta deve avere `coin`" dipende da `category`, `coin` e `manga`, mentre un'annotazione guarda solo il campo su cui è scritta. Il metodo `checkDetails` di `CatalogItemService` lancia `InvalidCatalogItemException`, e `CatalogItemExceptionHandler` la trasforma in `400`:
+
+    richiesta → @Valid: ogni campo → service: i campi tra loro → database
+                  se no, 400            se no, 400
+
+**Scrivi sempre `message`.** Senza, chi chiama riceve un testo generico come `must not be blank`, che non dice quale campo è sbagliato.
 
 ### 7.4 Il service
 
@@ -764,7 +784,7 @@ Issue 13, branch `13-list-items`: `GET /api/v1/items`, con `page` e `size` facol
 
 I test nuovi sono tre: pagine in ordine, elenco vuoto, limite. Togliendo l'ordine fallisce il primo, togliendo il limite fallisce il terzo.
 
-**Schede doppie:** si può creare due volte la stessa scheda, ed è una scelta. La scheda non dice ancora il paese o il volume, quindi una regola bloccherebbe anche schede valide, come i 2 euro del 2015 di Italia e Germania. Se ne crei una per sbaglio, eliminala.
+**Schede doppie:** si può creare due volte la stessa scheda, ed è una scelta. Quando l'abbiamo decisa la scheda non aveva il paese né il volume, quindi una regola avrebbe bloccato anche schede valide, come i 2 euro del 2015 di Italia e Germania. Ora quei dati ci sono (issue 25) e una regola sarebbe possibile, ma per ora non serve. Se ne crei una per sbaglio, eliminala.
 
 ### 28 dicembre 2026: modificare una scheda
 
@@ -809,3 +829,14 @@ Issue 23, branch `23-search-items`: `GET /api/v1/items/search?name=...`.
 - **Errori fatti e corretti:** `findByName` cerca il nome esattamente uguale, per cercarne una parte serve `Containing`; `/{name}` accanto a `/{id}` rompe la lettura per id ([passo 10](spring-boot.md#da-dove-arriva-il-dato)).
 
 I test nuovi sono quattro: parte del nome, nessun risultato, pagine, `name` mancante.
+
+### 28 dicembre 2026: i dati di monete e manga
+
+Issue 25, branch `25-category-details`. Una moneta ha `coin` con il paese, un manga ha `manga` con volume ed editore.
+
+- **Gruppi e non "figli":** confronto nella [decisione 002](../decisions/002-campi-specifici-per-categoria.md), concetto spiegato in [Java](java.md#è-un-oppure-ha-un).
+- **Il volume accetta lo zero:** esistono manga con il volume 0, quindi `@PositiveOrZero` e non `@Positive`.
+- **Schede già salvate:** si leggono ancora, con `coin` e `manga` a `null`. MongoDB non obbliga i documenti ad avere tutti gli stessi campi.
+- **Errori fatti e corretti:** mancava `@Valid` sui gruppi, e un paese vuoto veniva accettato. Nella regola c'era `!validCoin || !validManga`: una scheda non è mai moneta e manga insieme, quindi una delle due parti è sempre vera e ogni scheda veniva rifiutata. Serve `&&`: errore solo se non è **né** una moneta valida **né** un manga valido.
+
+I test sono 28, sette più di prima. Togliendo `@Valid`, il controllo in `update` o il divieto del gruppo in più, almeno uno fallisce.

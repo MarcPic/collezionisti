@@ -9,5 +9,8 @@ record CatalogItem(
     String name,
     Category category,
     Integer year,
-    OriginalValue originalValue) {
+    OriginalValue originalValue,
+    CoinDetails coin,
+    MangaDetails manga
+) {
 }
