@@ -87,6 +87,27 @@ Ciò che sta dopo il `?` sono i **parametri**, separati da `&`. Postman li mostr
 
 `content` contiene le schede (qui accorciate), `page` dice dove sei: grandezza, numero della pagina, schede in tutto e pagine in tutto. `size` non supera mai 100, anche se ne chiedi di più. Perché le pagine esistono è spiegato nel [passo 22](spring-boot-parte-3.md#passo-22-diecimila-libri).
 
+### Modificare una scheda
+
+1. Copia l'`id` della scheda da correggere.
+2. Nuova richiesta con il metodo **PUT**, e l'`id` in fondo all'indirizzo: `http://localhost:8080/api/v1/items/ID_COPIATO`
+3. In **Body** → **raw** → **JSON** metti la scheda **intera**, con le correzioni. Poi **Send**.
+
+La risposta è `200 OK` con la scheda aggiornata.
+
+`PUT` vuol dire **sostituisci**, non "cambia solo questo campo". Ciò che non mandi va perso:
+
+    scheda salvata            PUT                        risultato
+    name: "2 eruo"            name: "2 euro"             name: "2 euro"
+    year: 2015                (senza year)               year: null
+
+Per non perdere nulla: leggi la scheda con una `GET`, copia la risposta nel Body, correggi ciò che serve. L'`id` nel Body viene ignorato: conta quello nell'indirizzo.
+
+| Sbaglio | Risposta | La scheda salvata |
+|---|---|---|
+| L'`id` non esiste | `404` | Non ne viene creata una nuova |
+| Manca un campo obbligatorio | `400` | Resta com'era |
+
 ## 3. Leggere la risposta
 
 Guarda prima il numero, poi il testo.
@@ -131,3 +152,7 @@ Issue 11, branch `11-read-item`. Letta una scheda con il suo `id`: `200`. Con un
 ### 28 dicembre 2026: l'elenco
 
 Issue 13, branch `13-list-items`. Provati l'elenco senza parametri, una pagina da una scheda sola e `size=100000`, ridotto a 100.
+
+### 28 dicembre 2026: modificare una scheda
+
+Issue 17, branch `17-update-item`: `PUT /api/v1/items/{id}`. Le prove con Postman sono quelle della sezione [Modificare una scheda](#modificare-una-scheda).

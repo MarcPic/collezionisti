@@ -14,13 +14,7 @@ class CatalogItemService {
     }
 
     CatalogItem create(CatalogItemRequest request) {
-        CatalogItem item = new CatalogItem(
-            null,
-            request.name().strip(),
-            request.category(),
-            request.year(),
-            request.originalValue());
-        return repository.save(item);
+        return repository.save(toItem(null, request));
     }
 
     CatalogItem findById(String id) {
@@ -30,5 +24,19 @@ class CatalogItemService {
 
     Page<CatalogItem> findAll(Pageable pageable) {
         return repository.findAll(pageable);
+    }
+
+    CatalogItem update(String id, CatalogItemRequest request) {
+        findById(id);
+        return repository.save(toItem(id, request));
+    }
+
+    private CatalogItem toItem(String id, CatalogItemRequest request) {
+        return new CatalogItem(
+            id,
+            request.name().strip(),
+            request.category(),
+            request.year(),
+            request.originalValue());
     }
 }

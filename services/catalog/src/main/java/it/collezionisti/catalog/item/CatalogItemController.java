@@ -9,6 +9,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -44,5 +45,11 @@ class CatalogItemController {
         Page<CatalogItem> items = service.findAll(pageable);
         Page<CatalogItemResponse> responses = items.map(item -> CatalogItemResponse.from(item));
         return new PagedModel<>(responses);
+    }
+
+    @PutMapping("/{id}")
+    CatalogItemResponse update(@PathVariable String id, @Valid @RequestBody CatalogItemRequest request) {
+        CatalogItem item = service.update(id, request);
+        return CatalogItemResponse.from(item);
     }
 }
