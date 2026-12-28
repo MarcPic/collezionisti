@@ -493,6 +493,25 @@ Il codice non cambia tra il tuo Mac e un server: cambiano solo le variabili.
 
 Per ogni proprietà esiste anche una variabile con lo stesso nome in maiuscolo, con `_` al posto dei punti e senza trattini. `SERVER_PORT=9090` cambia la porta, che di norma è 8080. Le variabili d'ambiente **vincono** su `application.yaml`.
 
+### Avviare il Catalogo sul Mac
+
+Serve MongoDB acceso con l'utente `catalog` già creato ([guida Docker](docker.md#5-uso-quotidiano)). In `.env` dev'esserci la riga `CATALOG_MONGODB_URI`, copiata da `.env.example`.
+
+Spring legge le variabili d'ambiente, ma **non** apre il file `.env`: quello lo legge da solo soltanto Docker Compose. Quindi prima si caricano le variabili nel terminale, poi si avvia. Dalla cartella `services/catalog`:
+
+```bash
+set -a; source ../../.env; set +a
+./mvnw spring-boot:run
+```
+
+- `source` esegue le righe del file nel terminale: ogni `NOME=valore` diventa una variabile.
+- Una variabile normale però resta nel terminale. `set -a` fa in modo che le variabili create da lì in poi passino anche ai programmi avviati; `set +a` torna al comportamento normale.
+- Vale solo per quel terminale: se ne apri un altro, o se cambi `.env`, rilancia la prima riga.
+
+È pronto quando compare `Started CatalogApplication`. Si ferma con `Ctrl + C`.
+
+### Impostazioni nostre
+
 Le impostazioni nostre si leggono con una classe dedicata:
 
 ```java
@@ -633,7 +652,7 @@ Errori frequenti:
 
 | Sintomo | Causa probabile |
 |---|---|
-| `The connection string is invalid` all'avvio | Manca la variabile con l'indirizzo di MongoDB: Spring usa il testo `${MONGODB_URI}` così com'è |
+| `The connection string is invalid` all'avvio | Manca la variabile con l'indirizzo di MongoDB: Spring usa il testo `${MONGODB_URI}` così com'è. Per il Catalogo: [caricare `.env`](#avviare-il-catalogo-sul-mac) |
 | `required a bean of type ... that could not be found` | Manca l'annotazione, o la classe è fuori dal package principale |
 | `No property ... found for type ...` | Nome di campo sbagliato in un metodo derivato del repository |
 | `Port 8080 was already in use` | Un'altra applicazione, o un avvio precedente, usa la porta |
@@ -701,3 +720,18 @@ Issue 5, branch `5-catalog-project`. Versioni: Spring Boot 4.2.1, Java 25.
 **Esercizio sui libri.** Prima di scrivere il Catalogo abbiamo fatto pratica con un progetto a parte, seguendo la [guida passo dopo passo](spring-boot.md): un limite alla lunghezza del titolo e il conteggio dei libri. L'errore trovato nella review: la lunghezza veniva misurata **prima** di togliere gli spazi, quindi un titolo valido poteva essere rifiutato. La regola va applicata allo stesso valore che si salva.
 
 L'esempio dei libri di questa guida è stato compilato ed eseguito con le stesse versioni. Non fa parte del progetto.
+
+### 28 dicembre 2026: creare una scheda
+
+Issue 7, branch `7-create-item`. È la prima API del Catalogo: `POST /api/v1/items`.
+
+- **Obbligatori** nome, categoria e valore originale; l'anno è facoltativo, perché di molti pezzi non si conosce.
+- **`BigDecimal` per l'importo**: i numeri con la virgola di tipo `double` sono approssimati, e per il denaro non va bene.
+- **`Integer` per l'anno**: con `java.time.Year` il salvataggio falliva, perché MongoDB non conosce quel tipo.
+- **Valuta come testo libero**: una moneta può valere in "euro" ma anche in "denario".
+- **Errori spiegati** da `CatalogItemExceptionHandler`, sia per i dati sbagliati sia per il JSON illeggibile.
+- **Connessione** tramite `CATALOG_MONGODB_URI`, con l'utente `catalog` ([guida Docker](docker.md#8-diario-del-progetto)).
+
+I test: `CatalogItemServiceTest` controlla la regola degli spazi con un repository finto; `CatalogItemApiTest` manda richieste vere e controlla cosa arriva in un MongoDB temporaneo. Togliendo apposta `.strip()`, `@Valid` o la gestione degli errori, i test falliscono: quindi si accorgono di questi sbagli.
+
+`TestcontainersConfiguration` è diventata `public`, perché la usa anche il package `item`.

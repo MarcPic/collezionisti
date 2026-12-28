@@ -1,3 +1,5 @@
 spring:
   application:
     name: catalog
+  mongodb:
+    uri: ${CATALOG_MONGODB_URI}

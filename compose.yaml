@@ -7,6 +7,8 @@ services:
     environment:
       MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USERNAME:?imposta MONGO_ROOT_USERNAME nel file .env}
       MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?imposta MONGO_ROOT_PASSWORD nel file .env}
+      # Usata da infra/mongodb/create-users.js.
+      MONGO_CATALOG_PASSWORD: ${MONGO_CATALOG_PASSWORD:?imposta MONGO_CATALOG_PASSWORD nel file .env}
     ports:
       # 127.0.0.1: raggiungibile solo da questo Mac, non dalla rete.
       - "127.0.0.1:${MONGO_PORT:-27017}:27017"
