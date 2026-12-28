@@ -1176,7 +1176,23 @@ books:
 
 **Il problema.** `GET /books` restituisce tutto. Con diecimila libri è lento per il database, per la rete e per chi legge.
 
-**L'idea.** Un pezzo alla volta: le **pagine**. Nel repository cambia una riga:
+**L'idea.** Un pezzo alla volta: le **pagine**. Chi guarda un elenco vede poche righe per volta: inutile leggerne e spedirne diecimila.
+
+**Chi decide quale pagina?** Chi fa la richiesta, scrivendolo nell'indirizzo. Ogni richiesta riceve **una pagina sola**, e la successiva si chiede solo se serve:
+
+    Utente                       Frontend                        Servizio
+    apre l'elenco        -->     GET /books?page=0&size=20  -->  libri 1-20
+    preme "Avanti"       -->     GET /books?page=1&size=20  -->  libri 21-40
+    trova il libro       -->     nessun'altra richiesta
+
+- `page` è il numero della pagina e parte da 0; `size` è quanti libri contiene.
+- Senza `page` e `size` si riceve la prima pagina, con la grandezza predefinita.
+- La risposta contiene anche `totalPages`: così il frontend sa quante pagine esistono e quando nascondere "Avanti".
+- Una pagina oltre l'ultima non è un errore: l'elenco è vuoto.
+
+Il servizio non ricorda a che pagina eri: ogni richiesta dice tutto ciò che serve. Per questo può rispondere anche un'altra copia del servizio, o lo stesso dopo un riavvio.
+
+Nel repository cambia una riga:
 
 ```java
 Page<Book> findByTitleContainingIgnoreCase(String text, Pageable pageable);
@@ -1184,6 +1200,15 @@ Page<Book> findByTitleContainingIgnoreCase(String text, Pageable pageable);
 
 - `Pageable` è la domanda: quale pagina, quanto grande, in che ordine.
 - `Page` è la risposta: i libri di quella pagina, più il totale.
+
+Anche `findAll` esiste in due versioni, con lo stesso nome ma parametri diversi:
+
+| Chiamata | Restituisce |
+|---|---|
+| `repository.findAll()` | `List<Book>`: **tutti** i libri |
+| `repository.findAll(pageable)` | `Page<Book>`: solo la pagina chiesta, più il totale |
+
+**Errore comune:** ricevere un `Pageable` e poi chiamare `findAll()` senza passarlo. Il codice si compila, ma la domanda viene ignorata e si leggono sempre tutti i libri.
 
 Nel controller basta chiedere un `Pageable`, e Spring lo costruisce leggendo l'indirizzo:
 
@@ -1196,7 +1221,29 @@ PagedModel<BookResponse> search(
 }
 ```
 
-`@PageableDefault` dice cosa fare se chi chiama non specifica nulla. `PagedModel` dà al JSON una forma stabile.
+L'ultima riga fa tre cose insieme. Scritta un'operazione alla volta è uguale, e più facile da leggere:
+
+```java
+Page<Book> books = service.search(title, pageable);
+Page<BookResponse> responses = books.map(book -> BookResponse.from(book));
+return new PagedModel<>(responses);
+```
+
+1. Chiede la pagina al service.
+2. Trasforma ogni libro in risposta. `map` vuol dire "fai la stessa cosa su ogni elemento":
+
+        books       [ libro A,     libro B   ]
+                         |            |
+                      from(A)      from(B)
+                         |            |
+        responses   [ risposta A,  risposta B ]
+
+   `book -> BookResponse.from(book)` si legge "prendi un libro, chiamalo `book`, trasformalo con `from`". `BookResponse::from` è la forma breve della stessa cosa.
+3. Dà al JSON una forma stabile, con i libri in `content` e i totali in `page`.
+
+`@PageableDefault` dice cosa usare se chi chiama non specifica nulla. Se la scrivi, indica anche `size`: senza, vale 10 e non i 20 che Spring usa quando l'etichetta non c'è.
+
+**Perché serve un ordine?** Senza, MongoDB non garantisce in che ordine arrivano i libri: tra una pagina e l'altra uno potrebbe comparire due volte e un altro mai. Se due libri possono avere lo stesso titolo, serve un secondo criterio che non si ripete mai, come l'id: `sort = {"title", "id"}`.
 
 **Un limite è necessario**, altrimenti qualcuno chiederà pagine da un milione:
 

@@ -66,6 +66,27 @@ Il **Body** resta vuoto: per leggere basta l'indirizzo. La risposta è `200 OK` 
 { "detail": "Nessuna scheda con id: 42", "status": 404, "title": "Not Found" }
 ```
 
+### Leggere l'elenco
+
+Una `GET` all'indirizzo senza `id` restituisce le schede in ordine di nome, **una pagina per volta**:
+
+| Indirizzo | Cosa ricevi |
+|---|---|
+| `http://localhost:8080/api/v1/items` | La prima pagina, con 20 schede al massimo |
+| `http://localhost:8080/api/v1/items?page=1` | La seconda pagina: si parte da 0 |
+| `http://localhost:8080/api/v1/items?page=0&size=5` | La prima pagina, da 5 schede |
+
+Ciò che sta dopo il `?` sono i **parametri**, separati da `&`. Postman li mostra anche nella scheda **Params**, dove si possono modificare o spegnere uno per uno.
+
+```json
+{
+  "content": [ { "id": "...", "name": "2 euro" } ],
+  "page": { "size": 5, "number": 0, "totalElements": 1, "totalPages": 1 }
+}
+```
+
+`content` contiene le schede (qui accorciate), `page` dice dove sei: grandezza, numero della pagina, schede in tutto e pagine in tutto. `size` non supera mai 100, anche se ne chiedi di più. Perché le pagine esistono è spiegato nel [passo 22](spring-boot-parte-3.md#passo-22-diecimila-libri).
+
 ## 3. Leggere la risposta
 
 Guarda prima il numero, poi il testo.
@@ -106,3 +127,7 @@ Issue 7, branch `7-create-item`. Catalogo avviato sul Mac e collegato al MongoDB
 ### 28 dicembre 2026: leggere una scheda
 
 Issue 11, branch `11-read-item`. Letta una scheda con il suo `id`: `200`. Con un `id` inventato: `404` con la spiegazione.
+
+### 28 dicembre 2026: l'elenco
+
+Issue 13, branch `13-list-items`. Provati l'elenco senza parametri, una pagina da una scheda sola e `size=100000`, ridotto a 100.

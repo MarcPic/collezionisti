@@ -117,6 +117,46 @@ class CatalogItemApiTest {
         assertThat(response).bodyJson().extractingPath("$.detail").isEqualTo("Nessuna scheda con id: 42");
     }
 
+    @Test
+    void listsItemsInPagesOrderedByName() {
+        saveItemNamed("C");
+        saveItemNamed("A");
+        saveItemNamed("B");
+
+        MvcTestResult firstPage = list("?page=0&size=2");
+        MvcTestResult secondPage = list("?page=1&size=2");
+
+        assertThat(firstPage).hasStatus(HttpStatus.OK);
+        assertThat(firstPage).bodyJson().extractingPath("$.content[*].name").asArray().containsExactly("A", "B");
+        assertThat(firstPage).bodyJson().extractingPath("$.page.totalElements").isEqualTo(3);
+        assertThat(secondPage).bodyJson().extractingPath("$.content[*].name").asArray().containsExactly("C");
+    }
+
+    @Test
+    void listsNothingWhenThereAreNoItems() {
+        MvcTestResult response = list("");
+
+        assertThat(response).hasStatus(HttpStatus.OK);
+        assertThat(response).bodyJson().extractingPath("$.content").asArray().isEmpty();
+        assertThat(response).bodyJson().extractingPath("$.page.size").isEqualTo(20);
+    }
+
+    @Test
+    void limitsThePageSize() {
+        MvcTestResult response = list("?size=100000");
+
+        assertThat(response).bodyJson().extractingPath("$.page.size").isEqualTo(100);
+    }
+
+    private void saveItemNamed(String name) {
+        OriginalValue value = new OriginalValue(new BigDecimal("2"), "euro");
+        repository.save(new CatalogItem(null, name, Category.COIN, 2015, value));
+    }
+
+    private MvcTestResult list(String query) {
+        return http.get().uri("/api/v1/items" + query).exchange();
+    }
+
     private MvcTestResult get(String id) {
         return http.get().uri("/api/v1/items/{id}", id).exchange();
     }
