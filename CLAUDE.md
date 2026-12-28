@@ -188,6 +188,7 @@ Una funzione alla volta, dall'API al database, con i suoi test, una issue e una 
 ## Metodo di lavoro
 
 Issue, branch, pull request, CI verde, merge. Repository GitHub pubblico.
+`main` è protetto: si passa sempre da una pull request e il controllo `Test` dev'essere verde. Se cambia il nome di un controllo, va aggiornata anche la regola su GitHub.
 
 - Una pull request fa una cosa sola e resta piccola.
 - Le decisioni importanti di architettura si annotano in `docs/decisions/`: contesto, scelta, conseguenze, in mezza pagina.
