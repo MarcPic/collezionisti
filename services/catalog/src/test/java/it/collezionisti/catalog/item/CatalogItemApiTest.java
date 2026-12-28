@@ -3,6 +3,7 @@ package it.collezionisti.catalog.item;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import it.collezionisti.catalog.TestcontainersConfiguration;
+import java.math.BigDecimal;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -95,6 +96,29 @@ class CatalogItemApiTest {
 
         assertRejected(response,
                 "La richiesta non è leggibile: controlla il formato JSON e i valori inviati");
+    }
+
+    @Test
+    void readsAnItem() {
+        OriginalValue value = new OriginalValue(new BigDecimal("2"), "euro");
+        CatalogItem saved = repository.save(new CatalogItem(null, "2 euro", Category.COIN, 2015, value));
+
+        MvcTestResult response = get(saved.id());
+
+        assertThat(response).hasStatus(HttpStatus.OK);
+        assertThat(response).bodyJson().extractingPath("$.name").isEqualTo("2 euro");
+    }
+
+    @Test
+    void answersNotFoundForAnUnknownItem() {
+        MvcTestResult response = get("42");
+
+        assertThat(response).hasStatus(HttpStatus.NOT_FOUND);
+        assertThat(response).bodyJson().extractingPath("$.detail").isEqualTo("Nessuna scheda con id: 42");
+    }
+
+    private MvcTestResult get(String id) {
+        return http.get().uri("/api/v1/items/{id}", id).exchange();
     }
 
     private MvcTestResult post(String json) {

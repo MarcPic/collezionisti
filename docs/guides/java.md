@@ -289,6 +289,33 @@ String missingTitle = missing.map(Book::title).orElse("Sconosciuto");
 
 Si usa come **risultato** di un metodo, non per i campi o i parametri.
 
+**L'errore più comune: dimenticarsi di aprire la scatola.** Nel Catalogo `repository.findById(id)` restituisce una scatola, ma il metodo promette una scheda:
+
+```java
+CatalogItem findById(String id) {
+    return repository.findById(id);
+}
+```
+
+Il codice non si compila: VS Code segnala `Type mismatch: cannot convert from Optional<CatalogItem> to CatalogItem`, Maven `incompatible types`. Vogliono dire la stessa cosa: "mi hai promesso una scheda e mi dai una scatola". Bisogna aprirla e decidere cosa fare se è vuota:
+
+```java
+CatalogItem findById(String id) {
+    return repository.findById(id)
+            .orElseThrow(() -> new CatalogItemNotFoundException(id));
+}
+```
+
+    repository.findById(id)   -->   Optional<CatalogItem>
+                                          |
+                                     orElseThrow
+                                      /        \
+                                  piena        vuota
+                                    |            |
+                               CatalogItem    lancia CatalogItemNotFoundException
+
+`() -> new ...` è un'istruzione tenuta pronta: viene eseguita solo se la scatola è vuota.
+
 ## 10. Eccezioni
 
 ```java

@@ -2,6 +2,8 @@ package it.collezionisti.catalog.item;
 
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -24,5 +26,11 @@ class CatalogItemController {
         CatalogItem item = service.create(request);
         CatalogItemResponse response = CatalogItemResponse.from(item);
         return response;
+    }
+
+    @GetMapping("/{id}")
+    CatalogItemResponse findById(@PathVariable String id) {
+        CatalogItem item = service.findById(id);
+        return CatalogItemResponse.from(item);
     }
 }

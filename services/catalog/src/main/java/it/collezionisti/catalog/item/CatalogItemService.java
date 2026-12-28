@@ -20,4 +20,9 @@ class CatalogItemService {
             request.originalValue());
         return repository.save(item);
     }
+
+    CatalogItem findById(String id) {
+        return repository.findById(id)
+                .orElseThrow(() -> new CatalogItemNotFoundException(id));
+    }
 }

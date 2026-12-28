@@ -27,4 +27,9 @@ class CatalogItemExceptionHandler {
                 HttpStatus.BAD_REQUEST,
                 "La richiesta non è leggibile: controlla il formato JSON e i valori inviati");
     }
+
+    @ExceptionHandler
+    ProblemDetail notFound(CatalogItemNotFoundException error) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, error.getMessage());
+    }
 }
