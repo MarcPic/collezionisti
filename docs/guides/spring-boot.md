@@ -917,6 +917,29 @@ Spring Data legge il nome come una frase: *trova per titolo che contiene, ignora
 
 Le due con `year` funzioneranno dal passo 11, quando `Book` avrà anche l'anno.
 
+**Come fa Spring a sapere cosa cercare?** Il criterio glielo dici tu, con il **nome del metodo**. All'avvio Spring legge ogni metodo del repository e taglia il nome in pezzi, perché conosce un elenco fisso di parole:
+
+    findBy    Title        Containing    IgnoreCase        (String text)
+      |         |              |             |                  |
+    cerca   nel campo      che contiene   senza badare     il testo da cercare
+            title di Book                 alle maiuscole
+
+Poi crea lui una classe che implementa l'interfaccia, con dentro la ricerca corrispondente. Quando chiami il metodo con `"euro"` sul campo `name`, a MongoDB arriva questo:
+
+```json
+{ "name": { "$regularExpression": { "pattern": ".*euro.*", "options": "i" } } }
+```
+
+`.*` vuol dire "qualsiasi testo", quindi "qualcosa, poi euro, poi qualcosa"; `i` vuol dire "ignora maiuscole e minuscole". Cambiando il nome cambia la ricerca: `findByYearGreaterThan(2000)` diventa `{ "year": { "$gt": 2000 } }`, dove `$gt` significa "maggiore di".
+
+**Il nome quindi non è libero.** Se scrivi un campo che non esiste, per esempio `findByNome...`, il programma non parte: `No property 'nome' found for type 'CatalogItem'`. È un bene: lo scopri all'avvio e non quando qualcuno cerca.
+
+Per vedere le ricerche inviate, avvia il programma con questa variabile:
+
+```bash
+LOGGING_LEVEL_ORG_SPRINGFRAMEWORK_DATA_MONGODB_CORE=DEBUG ./mvnw spring-boot:run
+```
+
 ### Da dove arriva il dato?
 
 Ogni parametro di un controller prende il valore da un punto preciso della richiesta. L'etichetta dice quale:
@@ -931,6 +954,12 @@ Ogni parametro di un controller prende il valore da un punto preciso della richi
 | `@PathVariable` | Dire **quale** elemento: senza, l'indirizzo non avrebbe senso |
 | `@RequestParam` | Cercare, filtrare, scegliere la pagina: spesso è facoltativo |
 | `@RequestBody` | Inviare i dati da salvare |
+
+**Errore comune: due metodi con lo stesso percorso.** `@GetMapping("/{id}")` e `@GetMapping("/{name}")` sembrano diversi, ma per Spring sono uguali: "una parola qualsiasi dopo `/books/`".
+
+    GET /books/dune   -->   è un id o un titolo?   -->   Ambiguous handler methods
+
+Il programma parte lo stesso, ma **ogni** richiesta di quel tipo riceve `500`, comprese quelle per id che prima funzionavano. Il nome tra le graffe serve solo a noi. Soluzione: nel percorso va ciò che identifica **un** elemento; ricerche e filtri vanno dopo il `?`, con `@RequestParam`.
 
 **Errore comune: `@RequestParam` al posto di `@PathVariable`.** Il codice si compila, ma `GET /books/42` risponde `400 Bad Request` anche se il libro esiste. Spring vede il `42` nel percorso, ma il metodo gli chiede un `?id=...` che non c'è. Soluzione: se nel percorso c'è `{id}`, il parametro vuole `@PathVariable`.
 

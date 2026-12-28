@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -44,6 +45,15 @@ class CatalogItemController {
     PagedModel<CatalogItemResponse> findAll(
             @PageableDefault(size = 20, sort = {"name", "id"}) Pageable pageable) {
         Page<CatalogItem> items = service.findAll(pageable);
+        Page<CatalogItemResponse> responses = items.map(item -> CatalogItemResponse.from(item));
+        return new PagedModel<>(responses);
+    }
+
+    @GetMapping("/search")
+    PagedModel<CatalogItemResponse> findByName(
+            @RequestParam String name,
+            @PageableDefault(size = 20, sort = {"name", "id"}) Pageable pageable) {
+        Page<CatalogItem> items = service.findByName(name, pageable);
         Page<CatalogItemResponse> responses = items.map(item -> CatalogItemResponse.from(item));
         return new PagedModel<>(responses);
     }
