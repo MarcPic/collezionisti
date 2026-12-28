@@ -211,6 +211,45 @@ class CatalogItemApiTest {
         assertThat(repository.count()).isEqualTo(1);
     }
 
+    @Test
+    void findsItemsByPartOfTheName() {
+        saveItemNamed("2 euro");
+        saveItemNamed("1 Euro");
+        saveItemNamed("One Piece 1");
+
+        MvcTestResult response = search(" EURO ");
+
+        assertThat(response).hasStatus(HttpStatus.OK);
+        assertThat(response).bodyJson().extractingPath("$.content[*].name").asArray()
+                .containsExactly("1 Euro", "2 euro");
+    }
+
+    @Test
+    void findsNothingWhenNoNameMatches() {
+        saveItemNamed("2 euro");
+
+        MvcTestResult response = search("lira");
+
+        assertThat(response).hasStatus(HttpStatus.OK);
+        assertThat(response).bodyJson().extractingPath("$.content").asArray().isEmpty();
+    }
+
+    @Test
+    void dividesSearchResultsInPages() {
+        saveItemNamed("2 euro");
+        saveItemNamed("1 euro");
+
+        MvcTestResult response = list("/search?name=euro&page=1&size=1");
+
+        assertThat(response).bodyJson().extractingPath("$.content[*].name").asArray().containsExactly("2 euro");
+        assertThat(response).bodyJson().extractingPath("$.page.totalElements").isEqualTo(2);
+    }
+
+    @Test
+    void rejectsASearchWithoutName() {
+        assertThat(list("/search")).hasStatus(HttpStatus.BAD_REQUEST);
+    }
+
     private CatalogItem saveItemNamed(String name) {
         OriginalValue value = new OriginalValue(new BigDecimal("2"), "euro");
         return repository.save(new CatalogItem(null, name, Category.COIN, 2015, value));
@@ -218,6 +257,10 @@ class CatalogItemApiTest {
 
     private MvcTestResult list(String query) {
         return http.get().uri("/api/v1/items" + query).exchange();
+    }
+
+    private MvcTestResult search(String name) {
+        return http.get().uri("/api/v1/items/search?name={name}", name).exchange();
     }
 
     private MvcTestResult get(String id) {

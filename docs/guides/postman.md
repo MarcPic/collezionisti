@@ -87,6 +87,19 @@ Ciò che sta dopo il `?` sono i **parametri**, separati da `&`. Postman li mostr
 
 `content` contiene le schede (qui accorciate), `page` dice dove sei: grandezza, numero della pagina, schede in tutto e pagine in tutto. `size` non supera mai 100, anche se ne chiedi di più. Perché le pagine esistono è spiegato nel [passo 22](spring-boot-parte-3.md#passo-22-diecimila-libri).
 
+### Cercare per nome
+
+    http://localhost:8080/api/v1/items/search?name=euro
+
+Trova le schede che hanno quel testo **in qualsiasi punto** del nome, senza badare a maiuscole e spazi ai lati: `euro` trova sia "2 euro" sia "1 Euro". La risposta ha la stessa forma dell'elenco, e accetta anche `page` e `size`:
+
+    http://localhost:8080/api/v1/items/search?name=euro&page=0&size=5
+
+| Caso | Risposta |
+|---|---|
+| Nessuna scheda corrisponde | `200` con `content` vuoto: cercare e non trovare non è un errore |
+| Manca `name` | `400` |
+
 ### Modificare una scheda
 
 1. Copia l'`id` della scheda da correggere.
@@ -169,3 +182,7 @@ Issue 17, branch `17-update-item`: `PUT /api/v1/items/{id}`. Le prove con Postma
 ### 28 dicembre 2026: eliminare una scheda
 
 Issue 19, branch `19-delete-item`: `DELETE /api/v1/items/{id}`. Con questa il Catalogo ha tutte le operazioni di base.
+
+### 28 dicembre 2026: cercare per nome
+
+Issue 23, branch `23-search-items`: `GET /api/v1/items/search?name=...`. Provata la ricerca di `euro`.

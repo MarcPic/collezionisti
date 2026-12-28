@@ -764,7 +764,7 @@ Issue 13, branch `13-list-items`: `GET /api/v1/items`, con `page` e `size` facol
 
 I test nuovi sono tre: pagine in ordine, elenco vuoto, limite. Togliendo l'ordine fallisce il primo, togliendo il limite fallisce il terzo.
 
-Da decidere: oggi si può creare due volte la stessa scheda.
+**Schede doppie:** si può creare due volte la stessa scheda, ed è una scelta. La scheda non dice ancora il paese o il volume, quindi una regola bloccherebbe anche schede valide, come i 2 euro del 2015 di Italia e Germania. Se ne crei una per sbaglio, eliminala.
 
 ### 28 dicembre 2026: modificare una scheda
 
@@ -799,3 +799,13 @@ Issue 19, branch `19-delete-item`: `DELETE /api/v1/items/{id}`. Il Catalogo ora 
 I test nuovi sono due. Togliendo il controllo fallisce `keepsOtherItemsWhenDeletingAnUnknownOne`; togliendo `deleteById` fallisce `deletesAnItem`.
 
 Da decidere nella fase 3: cosa succede se si elimina una scheda che qualcuno ha nella propria collezione.
+
+### 28 dicembre 2026: cercare per nome
+
+Issue 23, branch `23-search-items`: `GET /api/v1/items/search?name=...`.
+
+- **Cerca MongoDB, non Java.** La prima versione leggeva tutte le schede e le filtrava con un ciclo `for`: con diecimila schede ne avrebbe scartate quasi tutte. Ora basta il nome del metodo nel repository ([passo 10](spring-boot.md#la-ricerca)).
+- **Un metodo e un indirizzo suoi**, `/search`, invece di un filtro facoltativo su `/items`. Il filtro è altrettanto valido, ma due metodi che fanno una cosa sola sono più facili da leggere.
+- **Errori fatti e corretti:** `findByName` cerca il nome esattamente uguale, per cercarne una parte serve `Containing`; `/{name}` accanto a `/{id}` rompe la lettura per id ([passo 10](spring-boot.md#da-dove-arriva-il-dato)).
+
+I test nuovi sono quattro: parte del nome, nessun risultato, pagine, `name` mancante.

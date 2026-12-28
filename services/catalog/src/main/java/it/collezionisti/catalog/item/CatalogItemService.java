@@ -26,6 +26,10 @@ class CatalogItemService {
         return repository.findAll(pageable);
     }
 
+    Page<CatalogItem> findByName(String name, Pageable pageable) {
+        return repository.findByNameContainingIgnoreCase(name.strip(), pageable);
+    }
+
     CatalogItem update(String id, CatalogItemRequest request) {
         findById(id);
         return repository.save(toItem(id, request));

@@ -1208,6 +1208,15 @@ Anche `findAll` esiste in due versioni, con lo stesso nome ma parametri diversi:
 | `repository.findAll()` | `List<Book>`: **tutti** i libri |
 | `repository.findAll(pageable)` | `Page<Book>`: solo la pagina chiesta, più il totale |
 
+**Il `Pageable` è obbligatorio?** No, vale lo stesso anche per i metodi scritti da noi: Spring accetta entrambe le forme.
+
+| Metodo | Va bene quando |
+|---|---|
+| `List<Book> findByYear(int year)` | I risultati sono pochi per natura |
+| `Page<Book> findByYear(int year, Pageable pageable)` | I risultati possono crescere senza limite |
+
+Una ricerca sembra dare pochi risultati, ma chi cerca "a" li trova quasi tutti: per questo anche le ricerche sono divise in pagine.
+
 **Errore comune:** ricevere un `Pageable` e poi chiamare `findAll()` senza passarlo. Il codice si compila, ma la domanda viene ignorata e si leggono sempre tutti i libri.
 
 Nel controller basta chiedere un `Pageable`, e Spring lo costruisce leggendo l'indirizzo:
