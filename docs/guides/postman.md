@@ -108,6 +108,14 @@ Per non perdere nulla: leggi la scheda con una `GET`, copia la risposta nel Body
 | L'`id` non esiste | `404` | Non ne viene creata una nuova |
 | Manca un campo obbligatorio | `400` | Resta com'era |
 
+### Eliminare una scheda
+
+Metodo **DELETE**, con l'`id` in fondo all'indirizzo e il **Body** vuoto:
+
+    http://localhost:8080/api/v1/items/ID_COPIATO
+
+La risposta è `204 No Content`, e la parte in basso resta vuota: non è un errore, è "fatto, non c'è altro da mostrare". Rimandando la stessa richiesta ricevi `404`, perché la scheda non c'è più. **Non si può annullare.**
+
 ## 3. Leggere la risposta
 
 Guarda prima il numero, poi il testo.
@@ -116,6 +124,7 @@ Guarda prima il numero, poi il testo.
 |---|---|
 | `200 OK` | Letto: la risposta contiene ciò che hai chiesto |
 | `201 Created` | Creato: la risposta contiene la scheda con il suo `id` |
+| `204 No Content` | Fatto, senza niente da mostrare: il corpo è vuoto |
 | `400 Bad Request` | I dati inviati sono sbagliati |
 | `404 Not Found` | Quello che cerchi non esiste |
 | `500 Internal Server Error` | Errore nel servizio: la causa è nel terminale dove gira |
@@ -156,3 +165,7 @@ Issue 13, branch `13-list-items`. Provati l'elenco senza parametri, una pagina d
 ### 28 dicembre 2026: modificare una scheda
 
 Issue 17, branch `17-update-item`: `PUT /api/v1/items/{id}`. Le prove con Postman sono quelle della sezione [Modificare una scheda](#modificare-una-scheda).
+
+### 28 dicembre 2026: eliminare una scheda
+
+Issue 19, branch `19-delete-item`: `DELETE /api/v1/items/{id}`. Con questa il Catalogo ha tutte le operazioni di base.

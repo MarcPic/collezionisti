@@ -31,6 +31,11 @@ class CatalogItemService {
         return repository.save(toItem(id, request));
     }
 
+    void delete(String id) {
+        findById(id);
+        repository.deleteById(id);
+    }
+
     private CatalogItem toItem(String id, CatalogItemRequest request) {
         return new CatalogItem(
             id,

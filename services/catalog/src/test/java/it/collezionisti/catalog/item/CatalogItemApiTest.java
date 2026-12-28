@@ -191,6 +191,26 @@ class CatalogItemApiTest {
         assertThat(repository.findAll()).containsExactly(saved);
     }
 
+    @Test
+    void deletesAnItem() {
+        CatalogItem saved = saveItemNamed("2 euro");
+
+        MvcTestResult response = delete(saved.id());
+
+        assertThat(response).hasStatus(HttpStatus.NO_CONTENT);
+        assertThat(repository.count()).isZero();
+    }
+
+    @Test
+    void keepsOtherItemsWhenDeletingAnUnknownOne() {
+        saveItemNamed("2 euro");
+
+        MvcTestResult response = delete("42");
+
+        assertThat(response).hasStatus(HttpStatus.NOT_FOUND);
+        assertThat(repository.count()).isEqualTo(1);
+    }
+
     private CatalogItem saveItemNamed(String name) {
         OriginalValue value = new OriginalValue(new BigDecimal("2"), "euro");
         return repository.save(new CatalogItem(null, name, Category.COIN, 2015, value));
@@ -216,6 +236,10 @@ class CatalogItemApiTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(json)
                 .exchange();
+    }
+
+    private MvcTestResult delete(String id) {
+        return http.delete().uri("/api/v1/items/{id}", id).exchange();
     }
 
     private void assertRejected(MvcTestResult response, String explanation) {

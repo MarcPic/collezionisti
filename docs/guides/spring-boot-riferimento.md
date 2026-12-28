@@ -510,6 +510,13 @@ set -a; source ../../.env; set +a
 
 È pronto quando compare `Started CatalogApplication`. Si ferma con `Ctrl + C`.
 
+**Riavviarlo dopo una modifica.** Il programma legge il codice solo quando parte: finché non lo riavvii, risponde con quello vecchio.
+
+1. Nel terminale dove è acceso premi `Ctrl + C`.
+2. Nello stesso terminale rilancia `./mvnw spring-boot:run`. Le variabili ci sono ancora: `source` serve di nuovo solo in un terminale nuovo, o se hai cambiato `.env`.
+
+Se risponde `Port 8080 was already in use`, il Catalogo è ancora acceso in un altro terminale: trovalo e premi lì `Ctrl + C`.
+
 ### Impostazioni nostre
 
 Le impostazioni nostre si leggono con una classe dedicata:
@@ -774,3 +781,21 @@ Issue 17, branch `17-update-item`: `PUT /api/v1/items/{id}`. Codice e test scrit
 - **`toItem`** è un metodo privato usato sia da `create` sia da `update`: la regola degli spazi nel nome sta in un punto solo.
 
 I test nuovi sono tre: scheda sostituita, id sconosciuto, dati sbagliati. Togliendo il controllo dell'esistenza fallisce il secondo; salvando con un id nuovo fallisce il primo.
+
+### 28 dicembre 2026: eliminare una scheda
+
+Issue 19, branch `19-delete-item`: `DELETE /api/v1/items/{id}`. Il Catalogo ora ha tutte le operazioni di base, dette **CRUD**: *Create, Read, Update, Delete*.
+
+| Operazione | Richiesta | Risposta |
+|---|---|---|
+| Creare | `POST /api/v1/items` | `201` |
+| Leggere | `GET /api/v1/items/{id}`, `GET /api/v1/items` | `200` |
+| Modificare | `PUT /api/v1/items/{id}` | `200` |
+| Eliminare | `DELETE /api/v1/items/{id}` | `204` |
+
+- **`204 No Content`** invece di `200`: dice a chi chiama di non aspettarsi dati. Un metodo `void` senza `@ResponseStatus` risponderebbe `200`.
+- **Prima si controlla che la scheda esista:** `deleteById` con un id inventato non fa niente e non segnala nulla. Senza controllo risponderemmo "eliminata" per una scheda mai esistita.
+
+I test nuovi sono due. Togliendo il controllo fallisce `keepsOtherItemsWhenDeletingAnUnknownOne`; togliendo `deleteById` fallisce `deletesAnItem`.
+
+Da decidere nella fase 3: cosa succede se si elimina una scheda che qualcuno ha nella propria collezione.
