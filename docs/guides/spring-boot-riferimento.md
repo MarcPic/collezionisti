@@ -758,3 +758,19 @@ Issue 13, branch `13-list-items`: `GET /api/v1/items`, con `page` e `size` facol
 I test nuovi sono tre: pagine in ordine, elenco vuoto, limite. Togliendo l'ordine fallisce il primo, togliendo il limite fallisce il terzo.
 
 Da decidere: oggi si può creare due volte la stessa scheda.
+
+### 28 dicembre 2026: modificare una scheda
+
+Issue 17, branch `17-update-item`: `PUT /api/v1/items/{id}`. Codice e test scritti da Claude, su richiesta.
+
+- **`PUT` sostituisce tutta la scheda.** L'alternativa, `PATCH`, cambia solo i campi inviati, ma deve distinguere "campo non mandato" da "campo da svuotare". `PUT` è più semplice e riusa `CatalogItemRequest` con i suoi controlli.
+- **`save` crea o sostituisce in base all'id:**
+
+        save(id null)       -->  scheda nuova, l'id lo assegna MongoDB
+        save(id presente)   -->  sostituisce la scheda con quell'id;
+                                 se non c'è, la crea
+
+- Per quell'ultimo caso il service chiama prima `findById(id)`, che lancia l'errore `404`. Senza, un `PUT` con un id inventato creerebbe una scheda.
+- **`toItem`** è un metodo privato usato sia da `create` sia da `update`: la regola degli spazi nel nome sta in un punto solo.
+
+I test nuovi sono tre: scheda sostituita, id sconosciuto, dati sbagliati. Togliendo il controllo dell'esistenza fallisce il secondo; salvando con un id nuovo fallisce il primo.

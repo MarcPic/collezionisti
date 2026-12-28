@@ -148,9 +148,52 @@ class CatalogItemApiTest {
         assertThat(response).bodyJson().extractingPath("$.page.size").isEqualTo(100);
     }
 
-    private void saveItemNamed(String name) {
+    @Test
+    void replacesAnItem() {
+        CatalogItem saved = saveItemNamed("2 eruo");
+
+        MvcTestResult response = put(saved.id(), """
+                {
+                  "name": " 2 euro ",
+                  "category": "COIN",
+                  "originalValue": { "amount": 2, "currency": "euro" }
+                }
+                """);
+
+        assertThat(response).hasStatus(HttpStatus.OK);
+        assertThat(repository.findAll()).hasSize(1);
+        CatalogItem updated = repository.findById(saved.id()).orElseThrow();
+        assertThat(updated.name()).isEqualTo("2 euro");
+        assertThat(updated.year()).isNull();
+    }
+
+    @Test
+    void doesNotCreateAnItemWhenReplacingAnUnknownOne() {
+        MvcTestResult response = put("42", """
+                {
+                  "name": "2 euro",
+                  "category": "COIN",
+                  "originalValue": { "amount": 2, "currency": "euro" }
+                }
+                """);
+
+        assertThat(response).hasStatus(HttpStatus.NOT_FOUND);
+        assertThat(repository.count()).isZero();
+    }
+
+    @Test
+    void keepsTheItemWhenTheNewDataIsInvalid() {
+        CatalogItem saved = saveItemNamed("2 euro");
+
+        MvcTestResult response = put(saved.id(), "{}");
+
+        assertThat(response).hasStatus(HttpStatus.BAD_REQUEST);
+        assertThat(repository.findAll()).containsExactly(saved);
+    }
+
+    private CatalogItem saveItemNamed(String name) {
         OriginalValue value = new OriginalValue(new BigDecimal("2"), "euro");
-        repository.save(new CatalogItem(null, name, Category.COIN, 2015, value));
+        return repository.save(new CatalogItem(null, name, Category.COIN, 2015, value));
     }
 
     private MvcTestResult list(String query) {
@@ -163,6 +206,13 @@ class CatalogItemApiTest {
 
     private MvcTestResult post(String json) {
         return http.post().uri("/api/v1/items")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json)
+                .exchange();
+    }
+
+    private MvcTestResult put(String id, String json) {
+        return http.put().uri("/api/v1/items/{id}", id)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(json)
                 .exchange();
