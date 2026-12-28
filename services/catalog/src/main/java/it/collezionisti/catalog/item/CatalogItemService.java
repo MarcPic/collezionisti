@@ -16,7 +16,7 @@ class CatalogItemService {
     CatalogItem create(CatalogItemRequest request) {
         CatalogItem item = new CatalogItem(
             null,
-            request.name().strip(),
+            request.name(),
             request.category(),
             request.year(),
             request.originalValue());
