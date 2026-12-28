@@ -168,6 +168,7 @@ I comandi `prune` eliminano ciò che Docker considera inutilizzato, in **tutti**
 | `required variable ... is missing a value` | Manca `.env` o una variabile è vuota |
 | `port is already allocated` o `address already in use` | La porta è occupata: cambia `MONGO_PORT` in `.env` |
 | Il container resta `unhealthy` | Leggi `docker compose logs --tail 50 mongodb` |
+| Il container diventa `unhealthy` dopo un cambio di branch o un merge | Git può eliminare e ricreare `infra/mongodb`: il container resta collegato alla cartella vecchia, ormai vuota, e non trova più lo script di controllo. Ricrealo con `docker compose up -d --force-recreate --wait`; i dati restano nel volume |
 | `Authentication failed` dopo aver cambiato la password in `.env` | L'utente viene creato solo al primo avvio con volume vuoto. Rimetti la password di prima, oppure, se i dati non servono, `docker compose down -v` e riavvia |
 
 ## 8. Diario del progetto

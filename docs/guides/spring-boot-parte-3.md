@@ -1,0 +1,3016 @@
+# Spring Boot, passo dopo passo: terza parte
+
+Continua [Spring Boot, passo dopo passo](spring-boot.md), dal passo 17. Parti da qui solo quando i passi da 1 a 16 ti sono chiari: il progetto `libri` è già al punto giusto.
+
+Il metodo è lo stesso: un problema, lo strumento che lo risolve, una prova.
+
+| Passo | Problema | Strumento |
+|---|---|---|
+| [17](#passo-17-dare-a-spring-un-oggetto-non-nostro) | Serve l'ora, ma nei test deve essere fissa | `@Configuration`, `@Bean` |
+| [18](#passo-18-comportarsi-diversamente-in-sviluppo) | Libri di esempio solo sul mio Mac | Profili, avvio, log |
+| [19](#passo-19-due-classi-per-lo-stesso-ruolo) | Due classi vanno bene: quale sceglie Spring? | `@Component`, `@Primary`, `@Qualifier` |
+| [20](#passo-20-due-persone-modificano-lo-stesso-libro) | Una modifica cancella quella di un altro | `@PutMapping`, `@Version` |
+| [21](#passo-21-niente-doppioni) | Lo stesso libro inserito due volte | Indice unico |
+| [22](#passo-22-diecimila-libri) | L'elenco è troppo lungo | `Pageable` |
+| [23](#passo-23-o-tutto-o-niente) | Un'importazione si ferma a metà | `@Transactional` |
+| [24](#passo-24-avvisare-senza-conoscere-chi-ascolta) | Il service deve conoscere tutti | Eventi |
+| [25](#passo-25-fare-qualcosa-ogni-minuto) | Un lavoro che si ripete da solo | `@Scheduled` |
+| [26](#passo-26-chiamare-un-altro-servizio) | I dati li ha un altro servizio | `RestClient` |
+| [27](#passo-27-chi-può-fare-cosa) | Chiunque può cancellare tutto | Spring Security |
+| [28](#passo-28-test-più-mirati) | I test completi sono lenti | Test di una sola parte |
+| [29](#passo-29-guardare-dentro-un-programma-acceso) | Sta bene? E chi l'ha configurato? | Actuator, autoconfigurazione |
+| [30](#passo-30-verifica-finale) | Ho capito davvero? | Domande |
+
+In fondo trovi la [mappa di tutti gli elementi](#la-mappa-di-spring), con il passo in cui sono spiegati.
+
+**Se ti sembra tanto:** i passi 17, 18, 20, 22, 23 e 27 sono i più importanti per il nostro progetto. Gli altri puoi leggerli e tornarci quando servono.
+
+## Preparazione
+
+Le transazioni del passo 23 richiedono un MongoDB avviato come **replica set**, come quello dei collezionisti. Ricreiamo ora quello di prova. **Cancella i libri di prova salvati finora.**
+
+```bash
+docker rm -f libri-mongo
+docker run -d --name libri-mongo -p 127.0.0.1:27018:27017 mongo:8.0.40 --replSet rs0
+```
+
+Aspetta qualche secondo che MongoDB si avvii, poi:
+
+```bash
+docker exec libri-mongo mongosh --quiet --eval 'rs.initiate({_id: "rs0", members: [{_id: 0, host: "localhost:27017"}]})'
+```
+
+In `application.yaml` cambia l'indirizzo, aggiungendo la parte finale:
+
+```yaml
+    uri: ${MONGODB_URI:mongodb://localhost:27018/libri?directConnection=true}
+```
+
+**Per svuotare i libri**, quando un passo lo chiede:
+
+```bash
+docker exec libri-mongo mongosh --quiet libri --eval 'db.books.deleteMany({})'
+```
+
+## Passo 17: dare a Spring un oggetto non nostro
+
+**Il problema.** Vogliamo ricordare quando un libro è stato aggiunto. Basterebbe scrivere `Instant.now()` nel service. Ma come si prova in un test, se l'ora cambia ogni volta?
+
+**L'idea.** Il service non guarda l'orologio da solo: **lo riceve**, come riceve il repository. Nel programma gli diamo un orologio vero, nei test uno fermo.
+
+Java ha già la classe adatta, `Clock`. Ma non possiamo scriverci sopra `@Service`: non è nostra. Per questi casi c'è un altro modo di creare un bean:
+
+```java
+@Configuration
+class TimeConfiguration {
+
+    @Bean
+    Clock clock() {
+        return Clock.systemUTC();
+    }
+}
+```
+
+- `@Configuration`: questa classe contiene istruzioni per creare bean.
+- `@Bean`: esegui questo metodo **una volta** e conserva ciò che restituisce. Da adesso chi chiede un `Clock` riceve questo.
+
+| La classe è... | Si usa |
+|---|---|
+| Nostra | `@Service`, `@Component`... sopra la classe |
+| Di una libreria | Un metodo `@Bean` in una classe `@Configuration` |
+
+Nel service si aggiunge `Clock clock` al costruttore e si usa `clock.instant()`. Nel test:
+
+```java
+Clock.fixed(NOW, ZoneOffset.UTC)
+```
+
+è un orologio fermo a un istante scelto da noi.
+
+### Un bean è uno solo, per tutti
+
+Spring crea **un** `BookService`, usato da tutte le richieste, anche contemporanee. Questo modo si chiama **singleton**. La conseguenza è una regola importante:
+
+```java
+@Service
+class BookService {
+    private String lastTitle; // SBAGLIATO
+```
+
+Se Anna e Luca aggiungono un libro nello stesso momento, `lastTitle` è condiviso, e Anna può ritrovarsi il titolo di Luca. **Nei campi di un bean metti solo ciò che non cambia**: altri bean e configurazione. I dati della richiesta restano nei parametri e nelle variabili dei metodi.
+
+<details>
+<summary>File completi</summary>
+
+`book/Book.java`
+
+```java
+package it.esempio.libri.book;
+
+import java.time.Instant;
+import org.springframework.data.annotation.Id;
+import org.springframework.data.mongodb.core.mapping.Document;
+
+@Document("books")
+record Book(@Id String id, String title, Integer year, Instant addedAt) {
+}
+```
+
+`book/BookResponse.java`
+
+```java
+package it.esempio.libri.book;
+
+import java.time.Instant;
+
+record BookResponse(String id, String title, Integer year, Instant addedAt) {
+
+    static BookResponse from(Book book) {
+        return new BookResponse(book.id(), book.title(), book.year(), book.addedAt());
+    }
+}
+```
+
+`book/BookService.java`
+
+```java
+package it.esempio.libri.book;
+
+import java.time.Clock;
+import java.util.List;
+import org.springframework.stereotype.Service;
+
+@Service
+class BookService {
+
+    private final BookRepository repository;
+    private final BookProperties properties;
+    private final Clock clock;
+
+    BookService(BookRepository repository, BookProperties properties, Clock clock) {
+        this.repository = repository;
+        this.properties = properties;
+        this.clock = clock;
+    }
+
+    Book add(AddBookRequest request) {
+        String cleanTitle = request.title().strip();
+        if (cleanTitle.length() > properties.maxTitleLength()) {
+            throw new InvalidBookException(
+                    "Il titolo può avere al massimo " + properties.maxTitleLength() + " caratteri");
+        }
+        return repository.save(new Book(null, cleanTitle, request.year(), clock.instant()));
+    }
+
+    Book findById(String id) {
+        return repository.findById(id)
+                .orElseThrow(() -> new BookNotFoundException(id));
+    }
+
+    List<Book> search(String text) {
+        return repository.findByTitleContainingIgnoreCase(text);
+    }
+
+    void delete(String id) {
+        Book book = findById(id);
+        repository.delete(book);
+    }
+
+    long count() {
+        return repository.count();
+    }
+}
+```
+
+`book/BookServiceTest.java`
+
+```java
+package it.esempio.libri.book;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+class BookServiceTest {
+
+    private static final Instant NOW = Instant.parse("2026-01-01T10:00:00Z");
+
+    private final BookRepository repository = mock(BookRepository.class);
+    private final BookService service = new BookService(
+            repository, new BookProperties(10), Clock.fixed(NOW, ZoneOffset.UTC));
+
+    @BeforeEach
+    void repositoryReturnsWhatItReceives() {
+        when(repository.save(any())).thenAnswer(call -> call.getArgument(0));
+    }
+
+    @Test
+    void removesSpacesAroundTheTitle() {
+        Book book = service.add(new AddBookRequest("  Dune ", 1965));
+
+        assertThat(book.title()).isEqualTo("Dune");
+    }
+
+    @Test
+    void doesNotCountSpacesAroundTheTitle() {
+        Book book = service.add(new AddBookRequest("  1234567890  ", null));
+
+        assertThat(book.title()).isEqualTo("1234567890");
+    }
+
+    @Test
+    void rejectsATitleThatIsTooLong() {
+        AddBookRequest request = new AddBookRequest("12345678901", null);
+
+        assertThatThrownBy(() -> service.add(request))
+                .isInstanceOf(InvalidBookException.class);
+    }
+
+    @Test
+    void remembersWhenTheBookWasAdded() {
+        Book book = service.add(new AddBookRequest("Dune", 1965));
+
+        assertThat(book.addedAt()).isEqualTo(NOW);
+    }
+}
+```
+
+`book/BookApiTest.java`
+
+```java
+package it.esempio.libri.book;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.assertj.MockMvcTester;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.mongodb.MongoDBContainer;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@Testcontainers
+class BookApiTest {
+
+    @Container
+    @ServiceConnection
+    static MongoDBContainer mongo = new MongoDBContainer("mongo:8.0.40");
+
+    @Autowired
+    private MockMvcTester http;
+
+    @Autowired
+    private BookRepository repository;
+
+    @BeforeEach
+    void startWithoutBooks() {
+        repository.deleteAll();
+    }
+
+    @Test
+    void savesABook() {
+        assertThat(http.post().uri("/books")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"title\": \"Dune\", \"year\": 1965}"))
+                .hasStatus(201);
+
+        assertThat(repository.findAll())
+                .extracting(Book::title)
+                .containsExactly("Dune");
+    }
+
+    @Test
+    void rejectsABookWithoutTitle() {
+        assertThat(http.post().uri("/books")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"year\": 1965}"))
+                .hasStatus(400);
+
+        assertThat(repository.count()).isZero();
+    }
+
+    @Test
+    void answers404ForAnUnknownBook() {
+        assertThat(http.get().uri("/books/does-not-exist")).hasStatus(404);
+    }
+
+    @Test
+    void deletesABook() {
+        Book book = repository.save(new Book(null, "Dune", 1965, null));
+
+        assertThat(http.delete().uri("/books/" + book.id())).hasStatus(204);
+
+        assertThat(repository.count()).isZero();
+    }
+
+    @Test
+    void answers404WhenDeletingAnUnknownBook() {
+        assertThat(http.delete().uri("/books/does-not-exist")).hasStatus(404);
+    }
+}
+```
+
+</details>
+
+In `BookApiTest` cambia solo il punto in cui si crea un `Book`: c'è un `null` in più, per il nuovo campo.
+
+**Prova:** aggiungi un libro. Nella risposta compare `"addedAt":"2026-12-28T09:58:26.909948Z"`. La `Z` finale indica l'ora universale (UTC): si salva sempre quella, e la si converte nell'ora locale solo quando la si mostra.
+
+## Passo 18: comportarsi diversamente in sviluppo
+
+**Il problema.** Quando sviluppi è comodo avere già qualche libro. In produzione sarebbe un disastro trovarsi dati finti.
+
+**L'idea.** I **profili**: nomi che accendono pezzi di programma o di configurazione. Noi creiamo il profilo `dev`.
+
+```java
+@Component
+@Profile("dev")
+class SampleBooks implements ApplicationRunner {
+
+    private static final Logger log = LoggerFactory.getLogger(SampleBooks.class);
+
+    private final BookService service;
+
+    SampleBooks(BookService service) {
+        this.service = service;
+    }
+
+    @Override
+    public void run(ApplicationArguments arguments) {
+        if (service.count() > 0) {
+            log.info("Ci sono già dei libri: non aggiungo esempi");
+            return;
+        }
+        service.add(new AddBookRequest("Dune", 1965));
+        service.add(new AddBookRequest("Emma", 1815));
+        log.info("Aggiunti i libri di esempio");
+    }
+}
+```
+
+- `@Component`: bean generico, per le classi che non sono né service, né repository, né controller.
+- `@Profile("dev")`: crealo **solo** se il profilo `dev` è attivo. Altrimenti è come se la classe non esistesse.
+- `ApplicationRunner`: il metodo `run` viene eseguito una volta, appena il programma è pronto.
+- `@Override`: è di Java, non di Spring. Dice "questo metodo era già dichiarato nell'interfaccia", e se sbagli il nome il compilatore ti avvisa.
+
+### I log
+
+`System.out.println` va bene per giocare. Un programma vero usa un **logger**, che aggiunge data e classe e permette di scegliere **quanto** scrivere:
+
+| Livello | Per cosa |
+|---|---|
+| `error` | Qualcosa è fallito e va guardato |
+| `warn` | Strano, ma si va avanti |
+| `info` | Fatti normali importanti |
+| `debug` | Dettagli per chi sviluppa, di norma nascosti |
+
+```java
+log.debug("Salvato il libro {} con id {}", book.title(), book.id());
+```
+
+Ogni `{}` viene sostituito da un valore, in ordine. **Mai scrivere nei log password, token o dati personali.**
+
+Anche la configurazione può dipendere dal profilo. Il file `application-dev.yaml` viene letto solo con `dev` attivo, e si aggiunge a quello normale:
+
+```yaml
+logging:
+  level:
+    it.esempio.libri: debug
+```
+
+<details>
+<summary>File completi</summary>
+
+`book/BookService.java`
+
+```java
+package it.esempio.libri.book;
+
+import java.time.Clock;
+import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+
+@Service
+class BookService {
+
+    private static final Logger log = LoggerFactory.getLogger(BookService.class);
+
+    private final BookRepository repository;
+    private final BookProperties properties;
+    private final Clock clock;
+
+    BookService(BookRepository repository, BookProperties properties, Clock clock) {
+        this.repository = repository;
+        this.properties = properties;
+        this.clock = clock;
+    }
+
+    Book add(AddBookRequest request) {
+        String cleanTitle = request.title().strip();
+        if (cleanTitle.length() > properties.maxTitleLength()) {
+            throw new InvalidBookException(
+                    "Il titolo può avere al massimo " + properties.maxTitleLength() + " caratteri");
+        }
+        Book book = repository.save(new Book(null, cleanTitle, request.year(), clock.instant()));
+        log.debug("Salvato il libro {} con id {}", book.title(), book.id());
+        return book;
+    }
+
+    Book findById(String id) {
+        return repository.findById(id)
+                .orElseThrow(() -> new BookNotFoundException(id));
+    }
+
+    List<Book> search(String text) {
+        return repository.findByTitleContainingIgnoreCase(text);
+    }
+
+    void delete(String id) {
+        Book book = findById(id);
+        repository.delete(book);
+    }
+
+    long count() {
+        return repository.count();
+    }
+}
+```
+
+</details>
+
+**Prova:** svuota i libri, poi avvia con il profilo:
+
+```bash
+SPRING_PROFILES_ACTIVE=dev ./mvnw spring-boot:run
+```
+
+    INFO  ... The following 1 profile is active: "dev"
+    DEBUG ... Salvato il libro Dune con id 6b3232c2b7059f509752f421
+    DEBUG ... Salvato il libro Emma con id 6b3232c2b7059f509752f422
+    INFO  ... Aggiunti i libri di esempio
+
+Senza `SPRING_PROFILES_ACTIVE=dev` quelle righe non ci sono, e nemmeno i libri.
+
+## Passo 19: due classi per lo stesso ruolo
+
+**Il problema.** Quando arriva un libro vogliamo avvisare qualcuno, via email e in bacheca. Definiamo il ruolo con un'interfaccia:
+
+```java
+interface BookNotifier {
+
+    void bookAdded(Book book);
+}
+```
+
+E due classi che lo svolgono. Le email qui sono finte, scriviamo solo un log:
+
+```java
+@Component
+class EmailNotifier implements BookNotifier {
+
+    private static final Logger log = LoggerFactory.getLogger(EmailNotifier.class);
+
+    @Override
+    public void bookAdded(Book book) {
+        log.info("Email simulata: è arrivato {}", book.title());
+    }
+}
+```
+
+`NoticeBoardNotifier` è uguale, con un altro messaggio.
+
+Ora il service chiede un `BookNotifier` nel costruttore. **Quale riceve?** Provaci: Spring non parte.
+
+    Parameter 3 of constructor in it.esempio.libri.book.BookService required a single bean, but 2 were found:
+        - emailNotifier
+        - noticeBoardNotifier
+
+Non tira a indovinare. Bisogna dirglielo, e ci sono tre modi:
+
+| Voglio... | Scrivo |
+|---|---|
+| Una preferita, salvo eccezioni | `@Primary` sopra quella classe |
+| Una precisa, in questo punto | `@Qualifier("emailNotifier")` prima del parametro |
+| **Tutte** | `List<BookNotifier>` come parametro |
+
+Il nome tra virgolette è quello del bean: la classe con l'iniziale minuscola.
+
+A noi servono tutte:
+
+```java
+notifiers.forEach(notifier -> notifier.bookAdded(book));
+```
+
+Il vantaggio: per aggiungere un avviso via SMS basterà scrivere una nuova classe. Il service non si tocca.
+
+<details>
+<summary>File completi</summary>
+
+`book/NoticeBoardNotifier.java`
+
+```java
+package it.esempio.libri.book;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Component;
+
+@Component
+class NoticeBoardNotifier implements BookNotifier {
+
+    private static final Logger log = LoggerFactory.getLogger(NoticeBoardNotifier.class);
+
+    @Override
+    public void bookAdded(Book book) {
+        log.info("Bacheca: nuovo libro {}", book.title());
+    }
+}
+```
+
+`book/BookService.java`
+
+```java
+package it.esempio.libri.book;
+
+import java.time.Clock;
+import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+
+@Service
+class BookService {
+
+    private static final Logger log = LoggerFactory.getLogger(BookService.class);
+
+    private final BookRepository repository;
+    private final BookProperties properties;
+    private final Clock clock;
+    private final List<BookNotifier> notifiers;
+
+    BookService(
+            BookRepository repository,
+            BookProperties properties,
+            Clock clock,
+            List<BookNotifier> notifiers) {
+        this.repository = repository;
+        this.properties = properties;
+        this.clock = clock;
+        this.notifiers = notifiers;
+    }
+
+    Book add(AddBookRequest request) {
+        String cleanTitle = request.title().strip();
+        if (cleanTitle.length() > properties.maxTitleLength()) {
+            throw new InvalidBookException(
+                    "Il titolo può avere al massimo " + properties.maxTitleLength() + " caratteri");
+        }
+        Book book = repository.save(new Book(null, cleanTitle, request.year(), clock.instant()));
+        log.debug("Salvato il libro {} con id {}", book.title(), book.id());
+        notifiers.forEach(notifier -> notifier.bookAdded(book));
+        return book;
+    }
+
+    Book findById(String id) {
+        return repository.findById(id)
+                .orElseThrow(() -> new BookNotFoundException(id));
+    }
+
+    List<Book> search(String text) {
+        return repository.findByTitleContainingIgnoreCase(text);
+    }
+
+    void delete(String id) {
+        Book book = findById(id);
+        repository.delete(book);
+    }
+
+    long count() {
+        return repository.count();
+    }
+}
+```
+
+`book/BookServiceTest.java`
+
+```java
+package it.esempio.libri.book;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+class BookServiceTest {
+
+    private static final Instant NOW = Instant.parse("2026-01-01T10:00:00Z");
+
+    private final BookRepository repository = mock(BookRepository.class);
+    private final BookService service = new BookService(
+            repository, new BookProperties(10), Clock.fixed(NOW, ZoneOffset.UTC), List.of());
+
+    @BeforeEach
+    void repositoryReturnsWhatItReceives() {
+        when(repository.save(any())).thenAnswer(call -> call.getArgument(0));
+    }
+
+    @Test
+    void removesSpacesAroundTheTitle() {
+        Book book = service.add(new AddBookRequest("  Dune ", 1965));
+
+        assertThat(book.title()).isEqualTo("Dune");
+    }
+
+    @Test
+    void doesNotCountSpacesAroundTheTitle() {
+        Book book = service.add(new AddBookRequest("  1234567890  ", null));
+
+        assertThat(book.title()).isEqualTo("1234567890");
+    }
+
+    @Test
+    void rejectsATitleThatIsTooLong() {
+        AddBookRequest request = new AddBookRequest("12345678901", null);
+
+        assertThatThrownBy(() -> service.add(request))
+                .isInstanceOf(InvalidBookException.class);
+    }
+
+    @Test
+    void remembersWhenTheBookWasAdded() {
+        Book book = service.add(new AddBookRequest("Dune", 1965));
+
+        assertThat(book.addedAt()).isEqualTo(NOW);
+    }
+}
+```
+
+</details>
+
+**Prova:** aggiungi un libro e guarda i log.
+
+    EmailNotifier       : Email simulata: è arrivato Dune
+    NoticeBoardNotifier : Bacheca: nuovo libro Dune
+
+## Passo 20: due persone modificano lo stesso libro
+
+**Il problema.** Anna e Luca aprono lo stesso libro. Anna corregge il titolo e salva. Luca, che ha ancora davanti la versione vecchia, cambia l'anno e salva. **La correzione di Anna è sparita**, e nessuno se n'è accorto.
+
+**L'idea.** Ogni libro ha un numero di versione che aumenta a ogni modifica. Chi modifica dice da quale versione è partito. Se nel frattempo è cambiata, la modifica viene rifiutata. Si chiama **blocco ottimistico**.
+
+```java
+@Document("books")
+record Book(@Id String id, String title, Integer year, Instant addedAt, @Version Long version) {
+}
+```
+
+`@Version`: il numero lo gestisce Spring Data. A ogni salvataggio controlla che sia ancora quello nel database, e lo aumenta.
+
+Per modificare si usa `PUT`, che sostituisce i dati di un libro esistente:
+
+```java
+@PutMapping("/{id}")
+BookResponse update(@PathVariable String id, @Valid @RequestBody UpdateBookRequest request) {
+    return BookResponse.from(service.update(id, request));
+}
+```
+
+```java
+Book update(String id, UpdateBookRequest request) {
+    Book current = findById(id);
+    String title = validTitle(request.title());
+    return repository.save(new Book(
+            current.id(), title, request.year(), current.addedAt(), request.version()));
+}
+```
+
+Nota `current.addedAt()`: la data di inserimento la prendiamo dal database, non da chi fa la richiesta.
+
+Se la versione non corrisponde, Spring Data lancia `OptimisticLockingFailureException`. La trasformiamo in `409`, cioè "in conflitto con la situazione attuale":
+
+```java
+@ExceptionHandler
+ProblemDetail changedByOthers(OptimisticLockingFailureException error) {
+    return ProblemDetail.forStatusAndDetail(
+            HttpStatus.CONFLICT, "Il libro è stato modificato da qualcun altro: rileggilo e riprova");
+}
+```
+
+Un'altra novità: il controllo del titolo serve sia ad `add` sia a `update`. Invece di copiarlo l'abbiamo messo in un metodo privato, `validTitle`.
+
+<details>
+<summary>File completi</summary>
+
+`book/UpdateBookRequest.java`
+
+```java
+package it.esempio.libri.book;
+
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+
+record UpdateBookRequest(
+        @NotBlank(message = "Il titolo è obbligatorio") String title,
+        @Positive(message = "L'anno deve essere maggiore di zero") Integer year,
+        @NotNull(message = "La versione è obbligatoria") Long version) {
+}
+```
+
+`book/BookResponse.java`
+
+```java
+package it.esempio.libri.book;
+
+import java.time.Instant;
+
+record BookResponse(String id, String title, Integer year, Instant addedAt, Long version) {
+
+    static BookResponse from(Book book) {
+        return new BookResponse(
+                book.id(), book.title(), book.year(), book.addedAt(), book.version());
+    }
+}
+```
+
+`book/BookService.java`
+
+```java
+package it.esempio.libri.book;
+
+import java.time.Clock;
+import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+
+@Service
+class BookService {
+
+    private static final Logger log = LoggerFactory.getLogger(BookService.class);
+
+    private final BookRepository repository;
+    private final BookProperties properties;
+    private final Clock clock;
+    private final List<BookNotifier> notifiers;
+
+    BookService(
+            BookRepository repository,
+            BookProperties properties,
+            Clock clock,
+            List<BookNotifier> notifiers) {
+        this.repository = repository;
+        this.properties = properties;
+        this.clock = clock;
+        this.notifiers = notifiers;
+    }
+
+    Book add(AddBookRequest request) {
+        String title = validTitle(request.title());
+        Book book = repository.save(new Book(null, title, request.year(), clock.instant(), null));
+        log.debug("Salvato il libro {} con id {}", book.title(), book.id());
+        notifiers.forEach(notifier -> notifier.bookAdded(book));
+        return book;
+    }
+
+    Book findById(String id) {
+        return repository.findById(id)
+                .orElseThrow(() -> new BookNotFoundException(id));
+    }
+
+    List<Book> search(String text) {
+        return repository.findByTitleContainingIgnoreCase(text);
+    }
+
+    Book update(String id, UpdateBookRequest request) {
+        Book current = findById(id);
+        String title = validTitle(request.title());
+        return repository.save(new Book(
+                current.id(), title, request.year(), current.addedAt(), request.version()));
+    }
+
+    void delete(String id) {
+        Book book = findById(id);
+        repository.delete(book);
+    }
+
+    long count() {
+        return repository.count();
+    }
+
+    private String validTitle(String title) {
+        String cleanTitle = title.strip();
+        if (cleanTitle.length() > properties.maxTitleLength()) {
+            throw new InvalidBookException(
+                    "Il titolo può avere al massimo " + properties.maxTitleLength() + " caratteri");
+        }
+        return cleanTitle;
+    }
+}
+```
+
+`book/BookController.java`
+
+```java
+package it.esempio.libri.book;
+
+import jakarta.validation.Valid;
+import java.util.List;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/books")
+class BookController {
+
+    private final BookService service;
+
+    BookController(BookService service) {
+        this.service = service;
+    }
+
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    BookResponse add(@Valid @RequestBody AddBookRequest request) {
+        return BookResponse.from(service.add(request));
+    }
+
+    @GetMapping
+    List<BookResponse> search(@RequestParam(defaultValue = "") String title) {
+        return service.search(title).stream()
+                .map(BookResponse::from)
+                .toList();
+    }
+
+    @GetMapping("/{id}")
+    BookResponse findById(@PathVariable String id) {
+        return BookResponse.from(service.findById(id));
+    }
+
+    @PutMapping("/{id}")
+    BookResponse update(@PathVariable String id, @Valid @RequestBody UpdateBookRequest request) {
+        return BookResponse.from(service.update(id, request));
+    }
+
+    @DeleteMapping("/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void delete(@PathVariable String id) {
+        service.delete(id);
+    }
+
+    @GetMapping("/count")
+    long count() {
+        return service.count();
+    }
+}
+```
+
+`book/BookExceptionHandler.java`
+
+```java
+package it.esempio.libri.book;
+
+import java.util.stream.Collectors;
+import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+
+@RestControllerAdvice
+class BookExceptionHandler {
+
+    @ExceptionHandler
+    ProblemDetail notFound(BookNotFoundException error) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, error.getMessage());
+    }
+
+    @ExceptionHandler
+    ProblemDetail invalidBook(InvalidBookException error) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, error.getMessage());
+    }
+
+    @ExceptionHandler
+    ProblemDetail changedByOthers(OptimisticLockingFailureException error) {
+        return ProblemDetail.forStatusAndDetail(
+                HttpStatus.CONFLICT, "Il libro è stato modificato da qualcun altro: rileggilo e riprova");
+    }
+
+    @ExceptionHandler
+    ProblemDetail invalidRequest(MethodArgumentNotValidException error) {
+        String messages = error.getFieldErrors().stream()
+                .map(fieldError -> fieldError.getDefaultMessage())
+                .sorted()
+                .collect(Collectors.joining(". "));
+        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, messages);
+    }
+}
+```
+
+`book/BookApiTest.java`
+
+```java
+package it.esempio.libri.book;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.assertj.MockMvcTester;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.mongodb.MongoDBContainer;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@Testcontainers
+class BookApiTest {
+
+    @Container
+    @ServiceConnection
+    static MongoDBContainer mongo = new MongoDBContainer("mongo:8.0.40");
+
+    @Autowired
+    private MockMvcTester http;
+
+    @Autowired
+    private BookRepository repository;
+
+    @BeforeEach
+    void startWithoutBooks() {
+        repository.deleteAll();
+    }
+
+    @Test
+    void savesABook() {
+        assertThat(http.post().uri("/books")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"title\": \"Dune\", \"year\": 1965}"))
+                .hasStatus(201);
+
+        assertThat(repository.findAll())
+                .extracting(Book::title)
+                .containsExactly("Dune");
+    }
+
+    @Test
+    void rejectsABookWithoutTitle() {
+        assertThat(http.post().uri("/books")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"year\": 1965}"))
+                .hasStatus(400);
+
+        assertThat(repository.count()).isZero();
+    }
+
+    @Test
+    void answers404ForAnUnknownBook() {
+        assertThat(http.get().uri("/books/does-not-exist")).hasStatus(404);
+    }
+
+    @Test
+    void deletesABook() {
+        Book book = repository.save(new Book(null, "Dune", 1965, null, null));
+
+        assertThat(http.delete().uri("/books/" + book.id())).hasStatus(204);
+
+        assertThat(repository.count()).isZero();
+    }
+
+    @Test
+    void answers404WhenDeletingAnUnknownBook() {
+        assertThat(http.delete().uri("/books/does-not-exist")).hasStatus(404);
+    }
+
+    @Test
+    void rejectsAnUpdateBasedOnAnOldVersion() {
+        Book book = repository.save(new Book(null, "Dune", 1965, null, null));
+        String update = "{\"title\": \"Dune 2\", \"version\": " + book.version() + "}";
+
+        assertThat(http.put().uri("/books/" + book.id())
+                .contentType(MediaType.APPLICATION_JSON).content(update)).hasStatus(200);
+        assertThat(http.put().uri("/books/" + book.id())
+                .contentType(MediaType.APPLICATION_JSON).content(update)).hasStatus(409);
+    }
+}
+```
+
+</details>
+
+**Prova:** svuota i libri, aggiungine uno e leggi il suo `id` e `"version":0`. Poi lancia **due volte** lo stesso comando:
+
+```bash
+curl -i -X PUT http://localhost:8080/books/ID-DEL-LIBRO \
+  -H 'Content-Type: application/json' \
+  -d '{"title": "Dune", "year": 1965, "version": 0}'
+```
+
+La prima volta risponde `200` e la versione diventa 1. La seconda:
+
+    {"detail":"Il libro è stato modificato da qualcun altro: rileggilo e riprova","status":409,"title":"Conflict"}
+
+## Passo 21: niente doppioni
+
+**Il problema.** Possiamo aggiungere Dune cento volte.
+
+La prima idea è controllare nel service: "esiste già? Se no, salva". Ma se due richieste arrivano **nello stesso istante**, entrambe controllano, entrambe non trovano nulla ed entrambe salvano.
+
+**L'idea.** L'unico che vede tutto è il database: la regola la fa rispettare lui, con un **indice unico**.
+
+```java
+@Document("books")
+@CompoundIndex(name = "unique_title_year", def = "{'title': 1, 'year': 1}", unique = true)
+record Book(
+```
+
+Significa: non possono esistere due libri con lo stesso titolo **e** lo stesso anno. Un indice serve anche a cercare in fretta, come quello in fondo a un libro.
+
+Gli indici non vengono creati da soli. In `application.yaml`:
+
+```yaml
+spring:
+  data:
+    mongodb:
+      auto-index-creation: true
+```
+
+In un'azienda, con database grandi, spesso si creano a parte: costruire un indice su milioni di documenti può richiedere molto tempo.
+
+Se il libro c'è già arriva `DuplicateKeyException`, che diventa anch'essa un `409`.
+
+**Una conseguenza sui test.** Ora il programma contatta MongoDB già all'avvio. Elimina `LibriApplicationTests`, il test vuoto generato all'inizio: non ha un database e fallirebbe. `BookApiTest` avvia già tutta l'applicazione, quindi non perdiamo nulla.
+
+<details>
+<summary>File completi</summary>
+
+`book/Book.java`
+
+```java
+package it.esempio.libri.book;
+
+import java.time.Instant;
+import org.springframework.data.annotation.Id;
+import org.springframework.data.annotation.Version;
+import org.springframework.data.mongodb.core.index.CompoundIndex;
+import org.springframework.data.mongodb.core.mapping.Document;
+
+@Document("books")
+@CompoundIndex(name = "unique_title_year", def = "{'title': 1, 'year': 1}", unique = true)
+record Book(@Id String id, String title, Integer year, Instant addedAt, @Version Long version) {
+}
+```
+
+`book/BookExceptionHandler.java`
+
+```java
+package it.esempio.libri.book;
+
+import java.util.stream.Collectors;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+
+@RestControllerAdvice
+class BookExceptionHandler {
+
+    @ExceptionHandler
+    ProblemDetail notFound(BookNotFoundException error) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, error.getMessage());
+    }
+
+    @ExceptionHandler
+    ProblemDetail invalidBook(InvalidBookException error) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, error.getMessage());
+    }
+
+    @ExceptionHandler
+    ProblemDetail duplicate(DuplicateKeyException error) {
+        return ProblemDetail.forStatusAndDetail(
+                HttpStatus.CONFLICT, "Esiste già un libro con lo stesso titolo e anno");
+    }
+
+    @ExceptionHandler
+    ProblemDetail changedByOthers(OptimisticLockingFailureException error) {
+        return ProblemDetail.forStatusAndDetail(
+                HttpStatus.CONFLICT, "Il libro è stato modificato da qualcun altro: rileggilo e riprova");
+    }
+
+    @ExceptionHandler
+    ProblemDetail invalidRequest(MethodArgumentNotValidException error) {
+        String messages = error.getFieldErrors().stream()
+                .map(fieldError -> fieldError.getDefaultMessage())
+                .sorted()
+                .collect(Collectors.joining(". "));
+        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, messages);
+    }
+}
+```
+
+`application.yaml`
+
+```yaml
+spring:
+  application:
+    name: libri
+  mongodb:
+    uri: ${MONGODB_URI:mongodb://localhost:27018/libri?directConnection=true}
+  data:
+    mongodb:
+      auto-index-creation: true
+
+books:
+  max-title-length: ${MAX_TITLE_LENGTH:50}
+```
+
+</details>
+
+**Prova:** svuota i libri **prima di avviare**. Se ci fossero già doppioni, l'indice non si potrebbe creare. Poi aggiungi due volte lo stesso libro:
+
+    {"detail":"Esiste già un libro con lo stesso titolo e anno","status":409,"title":"Conflict"}
+
+## Passo 22: diecimila libri
+
+**Il problema.** `GET /books` restituisce tutto. Con diecimila libri è lento per il database, per la rete e per chi legge.
+
+**L'idea.** Un pezzo alla volta: le **pagine**. Nel repository cambia una riga:
+
+```java
+Page<Book> findByTitleContainingIgnoreCase(String text, Pageable pageable);
+```
+
+- `Pageable` è la domanda: quale pagina, quanto grande, in che ordine.
+- `Page` è la risposta: i libri di quella pagina, più il totale.
+
+Nel controller basta chiedere un `Pageable`, e Spring lo costruisce leggendo l'indirizzo:
+
+```java
+@GetMapping
+PagedModel<BookResponse> search(
+        @RequestParam(defaultValue = "") String title,
+        @PageableDefault(size = 20, sort = "title") Pageable pageable) {
+    return new PagedModel<>(service.search(title, pageable).map(BookResponse::from));
+}
+```
+
+`@PageableDefault` dice cosa fare se chi chiama non specifica nulla. `PagedModel` dà al JSON una forma stabile.
+
+**Un limite è necessario**, altrimenti qualcuno chiederà pagine da un milione:
+
+```yaml
+spring:
+  data:
+    web:
+      pageable:
+        max-page-size: 100
+```
+
+<details>
+<summary>File completi</summary>
+
+`book/BookRepository.java`
+
+```java
+package it.esempio.libri.book;
+
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.mongodb.repository.MongoRepository;
+
+interface BookRepository extends MongoRepository<Book, String> {
+
+    Page<Book> findByTitleContainingIgnoreCase(String text, Pageable pageable);
+}
+```
+
+`book/BookService.java`
+
+```java
+package it.esempio.libri.book;
+
+import java.time.Clock;
+import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+
+@Service
+class BookService {
+
+    private static final Logger log = LoggerFactory.getLogger(BookService.class);
+
+    private final BookRepository repository;
+    private final BookProperties properties;
+    private final Clock clock;
+    private final List<BookNotifier> notifiers;
+
+    BookService(
+            BookRepository repository,
+            BookProperties properties,
+            Clock clock,
+            List<BookNotifier> notifiers) {
+        this.repository = repository;
+        this.properties = properties;
+        this.clock = clock;
+        this.notifiers = notifiers;
+    }
+
+    Book add(AddBookRequest request) {
+        String title = validTitle(request.title());
+        Book book = repository.save(new Book(null, title, request.year(), clock.instant(), null));
+        log.debug("Salvato il libro {} con id {}", book.title(), book.id());
+        notifiers.forEach(notifier -> notifier.bookAdded(book));
+        return book;
+    }
+
+    Book findById(String id) {
+        return repository.findById(id)
+                .orElseThrow(() -> new BookNotFoundException(id));
+    }
+
+    Page<Book> search(String text, Pageable pageable) {
+        return repository.findByTitleContainingIgnoreCase(text, pageable);
+    }
+
+    Book update(String id, UpdateBookRequest request) {
+        Book current = findById(id);
+        String title = validTitle(request.title());
+        return repository.save(new Book(
+                current.id(), title, request.year(), current.addedAt(), request.version()));
+    }
+
+    void delete(String id) {
+        Book book = findById(id);
+        repository.delete(book);
+    }
+
+    long count() {
+        return repository.count();
+    }
+
+    private String validTitle(String title) {
+        String cleanTitle = title.strip();
+        if (cleanTitle.length() > properties.maxTitleLength()) {
+            throw new InvalidBookException(
+                    "Il titolo può avere al massimo " + properties.maxTitleLength() + " caratteri");
+        }
+        return cleanTitle;
+    }
+}
+```
+
+`book/BookController.java`
+
+```java
+package it.esempio.libri.book;
+
+import jakarta.validation.Valid;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.web.PageableDefault;
+import org.springframework.data.web.PagedModel;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/books")
+class BookController {
+
+    private final BookService service;
+
+    BookController(BookService service) {
+        this.service = service;
+    }
+
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    BookResponse add(@Valid @RequestBody AddBookRequest request) {
+        return BookResponse.from(service.add(request));
+    }
+
+    @GetMapping
+    PagedModel<BookResponse> search(
+            @RequestParam(defaultValue = "") String title,
+            @PageableDefault(size = 20, sort = "title") Pageable pageable) {
+        return new PagedModel<>(service.search(title, pageable).map(BookResponse::from));
+    }
+
+    @GetMapping("/{id}")
+    BookResponse findById(@PathVariable String id) {
+        return BookResponse.from(service.findById(id));
+    }
+
+    @PutMapping("/{id}")
+    BookResponse update(@PathVariable String id, @Valid @RequestBody UpdateBookRequest request) {
+        return BookResponse.from(service.update(id, request));
+    }
+
+    @DeleteMapping("/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void delete(@PathVariable String id) {
+        service.delete(id);
+    }
+
+    @GetMapping("/count")
+    long count() {
+        return service.count();
+    }
+}
+```
+
+`application.yaml`
+
+```yaml
+spring:
+  application:
+    name: libri
+  mongodb:
+    uri: ${MONGODB_URI:mongodb://localhost:27018/libri?directConnection=true}
+  data:
+    mongodb:
+      auto-index-creation: true
+    web:
+      pageable:
+        max-page-size: 100
+
+books:
+  max-title-length: ${MAX_TITLE_LENGTH:50}
+```
+
+</details>
+
+**Prova**, dopo aver aggiunto tre libri:
+
+```bash
+curl 'http://localhost:8080/books?page=0&size=2'
+curl 'http://localhost:8080/books?sort=year,desc'
+```
+
+    {"content":[ ...due libri... ],"page":{"size":2,"number":0,"totalElements":3,"totalPages":2}}
+
+La prima pagina è la **0**.
+
+## Passo 23: o tutto o niente
+
+**Il problema.** Aggiungiamo `POST /books/import`, che salva una lista di libri. Proviamo con Dune, Emma e di nuovo Dune. Il terzo è un doppione e viene rifiutato, ma i primi due **sono già salvati**:
+
+    importazione: 409
+    libri salvati: 2
+
+Chi ha fatto la richiesta ha ricevuto un errore, eppure metà del lavoro è rimasta. Se riprova, fallisce subito perché Dune c'è già.
+
+**L'idea.** Una **transazione**: più operazioni che valgono come una sola. O riescono tutte, o si annullano tutte.
+
+```java
+@Transactional
+List<Book> addAll(List<AddBookRequest> requests) {
+    return requests.stream()
+            .map(this::add)
+            .toList();
+}
+```
+
+Basta `@Transactional`. Se il metodo finisce bene, le modifiche diventano definitive (**commit**). Se esce un'eccezione, si annullano (**rollback**).
+
+Con MongoDB bisogna anche creare il bean che le gestisce:
+
+```java
+@Configuration
+class TransactionConfiguration {
+
+    @Bean
+    MongoTransactionManager transactionManager(MongoDatabaseFactory databaseFactory) {
+        return new MongoTransactionManager(databaseFactory);
+    }
+}
+```
+
+Ora, con gli stessi tre libri:
+
+    importazione: 409
+    libri salvati: 0
+
+### Come fa un'etichetta a fare tutto questo?
+
+`@Transactional` da sola non fa nulla, come tutte le etichette. All'avvio Spring la vede e **mette un oggetto davanti** al tuo service, chiamato **proxy**. Chi ha chiesto un `BookService` riceve in realtà il proxy:
+
+    Controller --> proxy --> BookService
+                    |
+                    apre la transazione
+                    chiama il tuo metodo
+                    conferma, oppure annulla
+
+È come un portiere: chi entra passa da lui. Lo stesso trucco è usato da `@Async`, `@Cacheable` e `@PreAuthorize`.
+
+Da qui nascono due trappole famose:
+
+1. **Chiamarsi da soli.** Se un metodo di `BookService` ne chiama un altro **della stessa classe**, non passa dal portiere, e l'etichetta del secondo viene ignorata. Qui non è un problema: `addAll` ha già aperto la transazione prima di chiamare `add`.
+2. **Quali errori annullano.** Di norma solo le `RuntimeException`. Le nostre lo sono tutte.
+
+E un limite: la transazione riguarda **un solo database**. Tra due servizi diversi non funziona. È il problema degli scambi nella fase 4, e lì useremo una **saga**.
+
+<details>
+<summary>File completi</summary>
+
+`book/ImportBooksRequest.java`
+
+```java
+package it.esempio.libri.book;
+
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotEmpty;
+import java.util.List;
+
+record ImportBooksRequest(@NotEmpty List<@Valid AddBookRequest> books) {
+}
+```
+
+`book/BookService.java`
+
+```java
+package it.esempio.libri.book;
+
+import java.time.Clock;
+import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+class BookService {
+
+    private static final Logger log = LoggerFactory.getLogger(BookService.class);
+
+    private final BookRepository repository;
+    private final BookProperties properties;
+    private final Clock clock;
+    private final List<BookNotifier> notifiers;
+
+    BookService(
+            BookRepository repository,
+            BookProperties properties,
+            Clock clock,
+            List<BookNotifier> notifiers) {
+        this.repository = repository;
+        this.properties = properties;
+        this.clock = clock;
+        this.notifiers = notifiers;
+    }
+
+    Book add(AddBookRequest request) {
+        String title = validTitle(request.title());
+        Book book = repository.save(new Book(null, title, request.year(), clock.instant(), null));
+        log.debug("Salvato il libro {} con id {}", book.title(), book.id());
+        notifiers.forEach(notifier -> notifier.bookAdded(book));
+        return book;
+    }
+
+    @Transactional
+    List<Book> addAll(List<AddBookRequest> requests) {
+        return requests.stream()
+                .map(this::add)
+                .toList();
+    }
+
+    Book findById(String id) {
+        return repository.findById(id)
+                .orElseThrow(() -> new BookNotFoundException(id));
+    }
+
+    Page<Book> search(String text, Pageable pageable) {
+        return repository.findByTitleContainingIgnoreCase(text, pageable);
+    }
+
+    Book update(String id, UpdateBookRequest request) {
+        Book current = findById(id);
+        String title = validTitle(request.title());
+        return repository.save(new Book(
+                current.id(), title, request.year(), current.addedAt(), request.version()));
+    }
+
+    void delete(String id) {
+        Book book = findById(id);
+        repository.delete(book);
+    }
+
+    long count() {
+        return repository.count();
+    }
+
+    private String validTitle(String title) {
+        String cleanTitle = title.strip();
+        if (cleanTitle.length() > properties.maxTitleLength()) {
+            throw new InvalidBookException(
+                    "Il titolo può avere al massimo " + properties.maxTitleLength() + " caratteri");
+        }
+        return cleanTitle;
+    }
+}
+```
+
+`book/BookController.java`
+
+```java
+package it.esempio.libri.book;
+
+import jakarta.validation.Valid;
+import java.util.List;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.web.PageableDefault;
+import org.springframework.data.web.PagedModel;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/books")
+class BookController {
+
+    private final BookService service;
+
+    BookController(BookService service) {
+        this.service = service;
+    }
+
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    BookResponse add(@Valid @RequestBody AddBookRequest request) {
+        return BookResponse.from(service.add(request));
+    }
+
+    @PostMapping("/import")
+    @ResponseStatus(HttpStatus.CREATED)
+    List<BookResponse> addAll(@Valid @RequestBody ImportBooksRequest request) {
+        return service.addAll(request.books()).stream()
+                .map(BookResponse::from)
+                .toList();
+    }
+
+    @GetMapping
+    PagedModel<BookResponse> search(
+            @RequestParam(defaultValue = "") String title,
+            @PageableDefault(size = 20, sort = "title") Pageable pageable) {
+        return new PagedModel<>(service.search(title, pageable).map(BookResponse::from));
+    }
+
+    @GetMapping("/{id}")
+    BookResponse findById(@PathVariable String id) {
+        return BookResponse.from(service.findById(id));
+    }
+
+    @PutMapping("/{id}")
+    BookResponse update(@PathVariable String id, @Valid @RequestBody UpdateBookRequest request) {
+        return BookResponse.from(service.update(id, request));
+    }
+
+    @DeleteMapping("/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void delete(@PathVariable String id) {
+        service.delete(id);
+    }
+
+    @GetMapping("/count")
+    long count() {
+        return service.count();
+    }
+}
+```
+
+`book/BookApiTest.java`
+
+```java
+package it.esempio.libri.book;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.assertj.MockMvcTester;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.mongodb.MongoDBContainer;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@Testcontainers
+class BookApiTest {
+
+    @Container
+    @ServiceConnection
+    static MongoDBContainer mongo = new MongoDBContainer("mongo:8.0.40").withReplicaSet();
+
+    @Autowired
+    private MockMvcTester http;
+
+    @Autowired
+    private BookRepository repository;
+
+    @BeforeEach
+    void startWithoutBooks() {
+        repository.deleteAll();
+    }
+
+    @Test
+    void savesABook() {
+        assertThat(http.post().uri("/books")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"title\": \"Dune\", \"year\": 1965}"))
+                .hasStatus(201);
+
+        assertThat(repository.findAll())
+                .extracting(Book::title)
+                .containsExactly("Dune");
+    }
+
+    @Test
+    void rejectsABookWithoutTitle() {
+        assertThat(http.post().uri("/books")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"year\": 1965}"))
+                .hasStatus(400);
+
+        assertThat(repository.count()).isZero();
+    }
+
+    @Test
+    void answers404ForAnUnknownBook() {
+        assertThat(http.get().uri("/books/does-not-exist")).hasStatus(404);
+    }
+
+    @Test
+    void deletesABook() {
+        Book book = repository.save(new Book(null, "Dune", 1965, null, null));
+
+        assertThat(http.delete().uri("/books/" + book.id())).hasStatus(204);
+
+        assertThat(repository.count()).isZero();
+    }
+
+    @Test
+    void answers404WhenDeletingAnUnknownBook() {
+        assertThat(http.delete().uri("/books/does-not-exist")).hasStatus(404);
+    }
+
+    @Test
+    void rejectsAnUpdateBasedOnAnOldVersion() {
+        Book book = repository.save(new Book(null, "Dune", 1965, null, null));
+        String update = "{\"title\": \"Dune 2\", \"version\": " + book.version() + "}";
+
+        assertThat(http.put().uri("/books/" + book.id())
+                .contentType(MediaType.APPLICATION_JSON).content(update)).hasStatus(200);
+        assertThat(http.put().uri("/books/" + book.id())
+                .contentType(MediaType.APPLICATION_JSON).content(update)).hasStatus(409);
+    }
+
+    @Test
+    void importsAllBooksOrNone() {
+        assertThat(http.post().uri("/books/import")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"books": [{"title": "Dune"}, {"title": "Emma"}, {"title": "Dune"}]}
+                        """))
+                .hasStatus(409);
+
+        assertThat(repository.count()).isZero();
+    }
+}
+```
+
+</details>
+
+In `ImportBooksRequest`, `List<@Valid AddBookRequest>` significa "controlla anche ogni libro della lista".
+
+**Prova:** svuota i libri, poi:
+
+```bash
+curl -i http://localhost:8080/books/import \
+  -H 'Content-Type: application/json' \
+  -d '{"books": [{"title": "Dune"}, {"title": "Emma"}, {"title": "Dune"}]}'
+curl http://localhost:8080/books/count
+```
+
+Poi togli `@Transactional`, riavvia e ripeti: i libri salvati diventano 2.
+
+Se vedi `Transaction numbers are only allowed on a replica set member`, il tuo MongoDB non è un replica set: rifai la [preparazione](#preparazione).
+
+## Passo 24: avvisare senza conoscere chi ascolta
+
+**Il problema.** Guarda i log dopo l'importazione fallita del passo precedente:
+
+    Email simulata: è arrivato Dune
+    Email simulata: è arrivato Emma
+
+**Abbiamo avvisato di libri che non esistono.** La transazione annulla i dati, non le email già partite.
+
+C'è anche un secondo difetto: il service si occupa degli avvisi, che non sono una sua regola.
+
+**L'idea.** Il service **annuncia un fatto**: "è stato aggiunto un libro". Non sa chi ascolta. Il fatto è un **evento**, un semplice record con il verbo al passato:
+
+```java
+record BookAdded(String bookId, String title) {
+}
+```
+
+Il service lo pubblica con `ApplicationEventPublisher`, un bean che Spring mette già a disposizione:
+
+```java
+events.publishEvent(new BookAdded(book.id(), book.title()));
+```
+
+E chi è interessato ascolta:
+
+```java
+@Component
+class EmailNotifier {
+
+    private static final Logger log = LoggerFactory.getLogger(EmailNotifier.class);
+
+    @TransactionalEventListener
+    void bookAdded(BookAdded event) {
+        log.info("Email simulata: è arrivato {}", event.title());
+    }
+}
+```
+
+`@TransactionalEventListener` esegue il metodo **solo dopo che la transazione è riuscita**. Se viene annullata, l'evento si perde: è proprio ciò che vogliamo.
+
+| Etichetta | Quando ascolta |
+|---|---|
+| `@EventListener` | Subito, anche se poi la transazione viene annullata |
+| `@TransactionalEventListener` | Solo a transazione confermata |
+
+Il secondo richiede che una transazione ci sia: per questo anche `add` ora ha `@Transactional`. L'interfaccia `BookNotifier` non serve più e si elimina.
+
+Questi eventi vivono **dentro** un programma: se si spegne nel momento sbagliato, si perdono. Tra servizi diversi useremo RabbitMQ, nella fase 4. L'idea è la stessa.
+
+<details>
+<summary>File completi</summary>
+
+`book/NoticeBoardNotifier.java`
+
+```java
+package it.esempio.libri.book;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.event.TransactionalEventListener;
+
+@Component
+class NoticeBoardNotifier {
+
+    private static final Logger log = LoggerFactory.getLogger(NoticeBoardNotifier.class);
+
+    @TransactionalEventListener
+    void bookAdded(BookAdded event) {
+        log.info("Bacheca: nuovo libro {}", event.title());
+    }
+}
+```
+
+`book/BookService.java`
+
+```java
+package it.esempio.libri.book;
+
+import java.time.Clock;
+import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+class BookService {
+
+    private static final Logger log = LoggerFactory.getLogger(BookService.class);
+
+    private final BookRepository repository;
+    private final BookProperties properties;
+    private final Clock clock;
+    private final ApplicationEventPublisher events;
+
+    BookService(
+            BookRepository repository,
+            BookProperties properties,
+            Clock clock,
+            ApplicationEventPublisher events) {
+        this.repository = repository;
+        this.properties = properties;
+        this.clock = clock;
+        this.events = events;
+    }
+
+    @Transactional
+    Book add(AddBookRequest request) {
+        String title = validTitle(request.title());
+        Book book = repository.save(new Book(null, title, request.year(), clock.instant(), null));
+        log.debug("Salvato il libro {} con id {}", book.title(), book.id());
+        events.publishEvent(new BookAdded(book.id(), book.title()));
+        return book;
+    }
+
+    @Transactional
+    List<Book> addAll(List<AddBookRequest> requests) {
+        return requests.stream()
+                .map(this::add)
+                .toList();
+    }
+
+    Book findById(String id) {
+        return repository.findById(id)
+                .orElseThrow(() -> new BookNotFoundException(id));
+    }
+
+    Page<Book> search(String text, Pageable pageable) {
+        return repository.findByTitleContainingIgnoreCase(text, pageable);
+    }
+
+    Book update(String id, UpdateBookRequest request) {
+        Book current = findById(id);
+        String title = validTitle(request.title());
+        return repository.save(new Book(
+                current.id(), title, request.year(), current.addedAt(), request.version()));
+    }
+
+    void delete(String id) {
+        Book book = findById(id);
+        repository.delete(book);
+    }
+
+    long count() {
+        return repository.count();
+    }
+
+    private String validTitle(String title) {
+        String cleanTitle = title.strip();
+        if (cleanTitle.length() > properties.maxTitleLength()) {
+            throw new InvalidBookException(
+                    "Il titolo può avere al massimo " + properties.maxTitleLength() + " caratteri");
+        }
+        return cleanTitle;
+    }
+}
+```
+
+`book/BookServiceTest.java`
+
+```java
+package it.esempio.libri.book;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+class BookServiceTest {
+
+    private static final Instant NOW = Instant.parse("2026-01-01T10:00:00Z");
+
+    private final BookRepository repository = mock(BookRepository.class);
+    private final BookService service = new BookService(
+            repository, new BookProperties(10), Clock.fixed(NOW, ZoneOffset.UTC), event -> { });
+
+    @BeforeEach
+    void repositoryReturnsWhatItReceives() {
+        when(repository.save(any())).thenAnswer(call -> call.getArgument(0));
+    }
+
+    @Test
+    void removesSpacesAroundTheTitle() {
+        Book book = service.add(new AddBookRequest("  Dune ", 1965));
+
+        assertThat(book.title()).isEqualTo("Dune");
+    }
+
+    @Test
+    void doesNotCountSpacesAroundTheTitle() {
+        Book book = service.add(new AddBookRequest("  1234567890  ", null));
+
+        assertThat(book.title()).isEqualTo("1234567890");
+    }
+
+    @Test
+    void rejectsATitleThatIsTooLong() {
+        AddBookRequest request = new AddBookRequest("12345678901", null);
+
+        assertThatThrownBy(() -> service.add(request))
+                .isInstanceOf(InvalidBookException.class);
+    }
+
+    @Test
+    void remembersWhenTheBookWasAdded() {
+        Book book = service.add(new AddBookRequest("Dune", 1965));
+
+        assertThat(book.addedAt()).isEqualTo(NOW);
+    }
+}
+```
+
+</details>
+
+**Prova:** svuota i libri e ripeti l'importazione sbagliata: nessun avviso. Aggiungi un libro valido: gli avvisi arrivano.
+
+## Passo 25: fare qualcosa ogni minuto
+
+**Il problema.** Vogliamo scrivere nei log quanti libri ci sono, a intervalli regolari, senza che nessuno lo chieda.
+
+Si accende la funzione una volta:
+
+```java
+@Configuration
+@EnableScheduling
+class SchedulingConfiguration {
+}
+```
+
+E si etichetta il metodo:
+
+```java
+@Component
+class BookReport {
+
+    private static final Logger log = LoggerFactory.getLogger(BookReport.class);
+
+    private final BookService service;
+
+    BookReport(BookService service) {
+        this.service = service;
+    }
+
+    @Scheduled(fixedDelayString = "${books.report-interval}")
+    void logHowManyBooks() {
+        log.info("Libri salvati: {}", service.count());
+    }
+}
+```
+
+`fixedDelayString` è la pausa tra la fine di un'esecuzione e l'inizio della successiva. Il valore viene da `application.yaml`:
+
+```yaml
+books:
+  report-interval: ${REPORT_INTERVAL:PT1M}
+```
+
+`PT1M` è il formato standard delle durate: un minuto. `PT10S` sono dieci secondi. Per orari precisi c'è `cron`: `@Scheduled(cron = "0 0 3 * * *")` significa ogni notte alle 3.
+
+**Attenzione:** se il programma gira in tre copie, il lavoro parte **tre volte**. Per un log va bene, per l'invio di una fattura no.
+
+**Prova:** `REPORT_INTERVAL=PT5S ./mvnw spring-boot:run`
+
+    [scheduling-1] BookReport : Libri salvati: 2
+
+## Passo 26: chiamare un altro servizio
+
+**Il problema.** I voti dei libri li ha un altro servizio. Nel nostro progetto succederà lo stesso: Collezioni chiederà le schede a Catalogo.
+
+Un altro servizio può essere **spento, lento o rispondere male**. Il codice che lo chiama deve aspettarselo.
+
+**La libreria** in `pom.xml`:
+
+```xml
+<dependency>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-restclient</artifactId>
+</dependency>
+```
+
+**Il client**, in un package suo (`it.esempio.libri.rating`), perché i voti sono un argomento diverso dai libri:
+
+```java
+@Component
+public class RatingClient {
+
+    private final RestClient client;
+
+    RatingClient(RestClient.Builder builder, RatingProperties properties) {
+        this.client = builder.baseUrl(properties.url()).build();
+    }
+
+    public Rating findByTitle(String title) {
+        try {
+            return client.get()
+                    .uri("/{title}.json", title)
+                    .retrieve()
+                    .body(Rating.class);
+        } catch (HttpClientErrorException.NotFound error) {
+            return new Rating(null);
+        } catch (RestClientException error) {
+            throw new RatingUnavailableException(error);
+        }
+    }
+}
+```
+
+- `RestClient` invia richieste HTTP. `RestClient.Builder` lo fornisce Spring, già configurato.
+- `.uri("/{title}.json", title)`: il titolo prende il posto di `{title}`, con spazi e simboli convertiti nel modo giusto. **Non incollare mai i testi a mano** con `+`.
+- `.retrieve().body(Rating.class)`: invia, e trasforma il JSON ricevuto in un `Rating`.
+- Un `404` significa "nessun voto" ed è normale. Tutto il resto è un problema, e diventa un errore nostro.
+
+Le classi usate da altri package sono `public`, le altre no.
+
+**Il tempo massimo**, che è la parte più importante:
+
+```yaml
+spring:
+  http:
+    clients:
+      connect-timeout: 1s
+      read-timeout: 2s
+
+ratings:
+  url: ${RATINGS_URL:http://localhost:8090}
+```
+
+Senza un limite, se l'altro servizio non risponde le nostre richieste restano appese. Si accumulano, e alla fine si blocca **anche il nostro**. È così che un guasto si propaga da un servizio all'altro.
+
+L'errore diventa `503`, "servizio non disponibile".
+
+<details>
+<summary>File completi</summary>
+
+`rating/Rating.java`
+
+```java
+package it.esempio.libri.rating;
+
+public record Rating(Integer stars) {
+}
+```
+
+`rating/RatingProperties.java`
+
+```java
+package it.esempio.libri.rating;
+
+import jakarta.validation.constraints.NotNull;
+import java.net.URI;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.validation.annotation.Validated;
+
+@Validated
+@ConfigurationProperties("ratings")
+record RatingProperties(@NotNull URI url) {
+}
+```
+
+`rating/RatingUnavailableException.java`
+
+```java
+package it.esempio.libri.rating;
+
+public class RatingUnavailableException extends RuntimeException {
+
+    RatingUnavailableException(Throwable cause) {
+        super("Il servizio dei voti non risponde", cause);
+    }
+}
+```
+
+`book/BookController.java`
+
+```java
+package it.esempio.libri.book;
+
+import it.esempio.libri.rating.Rating;
+import it.esempio.libri.rating.RatingClient;
+import jakarta.validation.Valid;
+import java.util.List;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.web.PageableDefault;
+import org.springframework.data.web.PagedModel;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/books")
+class BookController {
+
+    private final BookService service;
+    private final RatingClient ratings;
+
+    BookController(BookService service, RatingClient ratings) {
+        this.service = service;
+        this.ratings = ratings;
+    }
+
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    BookResponse add(@Valid @RequestBody AddBookRequest request) {
+        return BookResponse.from(service.add(request));
+    }
+
+    @PostMapping("/import")
+    @ResponseStatus(HttpStatus.CREATED)
+    List<BookResponse> addAll(@Valid @RequestBody ImportBooksRequest request) {
+        return service.addAll(request.books()).stream()
+                .map(BookResponse::from)
+                .toList();
+    }
+
+    @GetMapping
+    PagedModel<BookResponse> search(
+            @RequestParam(defaultValue = "") String title,
+            @PageableDefault(size = 20, sort = "title") Pageable pageable) {
+        return new PagedModel<>(service.search(title, pageable).map(BookResponse::from));
+    }
+
+    @GetMapping("/{id}")
+    BookResponse findById(@PathVariable String id) {
+        return BookResponse.from(service.findById(id));
+    }
+
+    @GetMapping("/{id}/rating")
+    Rating rating(@PathVariable String id) {
+        return ratings.findByTitle(service.findById(id).title());
+    }
+
+    @PutMapping("/{id}")
+    BookResponse update(@PathVariable String id, @Valid @RequestBody UpdateBookRequest request) {
+        return BookResponse.from(service.update(id, request));
+    }
+
+    @DeleteMapping("/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void delete(@PathVariable String id) {
+        service.delete(id);
+    }
+
+    @GetMapping("/count")
+    long count() {
+        return service.count();
+    }
+}
+```
+
+`book/BookExceptionHandler.java`
+
+```java
+package it.esempio.libri.book;
+
+import it.esempio.libri.rating.RatingUnavailableException;
+import java.util.stream.Collectors;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+
+@RestControllerAdvice
+class BookExceptionHandler {
+
+    @ExceptionHandler
+    ProblemDetail notFound(BookNotFoundException error) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, error.getMessage());
+    }
+
+    @ExceptionHandler
+    ProblemDetail invalidBook(InvalidBookException error) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, error.getMessage());
+    }
+
+    @ExceptionHandler
+    ProblemDetail duplicate(DuplicateKeyException error) {
+        return ProblemDetail.forStatusAndDetail(
+                HttpStatus.CONFLICT, "Esiste già un libro con lo stesso titolo e anno");
+    }
+
+    @ExceptionHandler
+    ProblemDetail changedByOthers(OptimisticLockingFailureException error) {
+        return ProblemDetail.forStatusAndDetail(
+                HttpStatus.CONFLICT, "Il libro è stato modificato da qualcun altro: rileggilo e riprova");
+    }
+
+    @ExceptionHandler
+    ProblemDetail ratingUnavailable(RatingUnavailableException error) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, error.getMessage());
+    }
+
+    @ExceptionHandler
+    ProblemDetail invalidRequest(MethodArgumentNotValidException error) {
+        String messages = error.getFieldErrors().stream()
+                .map(fieldError -> fieldError.getDefaultMessage())
+                .sorted()
+                .collect(Collectors.joining(". "));
+        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, messages);
+    }
+}
+```
+
+`application.yaml`
+
+```yaml
+spring:
+  application:
+    name: libri
+  mongodb:
+    uri: ${MONGODB_URI:mongodb://localhost:27018/libri?directConnection=true}
+  data:
+    mongodb:
+      auto-index-creation: true
+    web:
+      pageable:
+        max-page-size: 100
+  http:
+    clients:
+      connect-timeout: 1s
+      read-timeout: 2s
+
+ratings:
+  url: ${RATINGS_URL:http://localhost:8090}
+
+books:
+  max-title-length: ${MAX_TITLE_LENGTH:50}
+  report-interval: ${REPORT_INTERVAL:PT1M}
+```
+
+</details>
+
+**Prova.** Come servizio dei voti usiamo un piccolo server incluso in Java, che pubblica dei file:
+
+```bash
+mkdir -p ~/Desktop/voti
+echo '{"stars": 5}' > ~/Desktop/voti/Dune.json
+jwebserver -p 8090 -d ~/Desktop/voti
+```
+
+In un altro terminale, con l'id di Dune:
+
+```bash
+curl http://localhost:8080/books/ID-DEL-LIBRO/rating
+```
+
+    {"stars":5}
+
+Ora ferma `jwebserver` con `Ctrl + C` e ripeti:
+
+    {"detail":"Il servizio dei voti non risponde","status":503,"title":"Service Unavailable"}
+
+Il resto del programma continua a funzionare. Provando con un servizio che accetta la richiesta e non risponde mai, l'errore arriva dopo 2 secondi, come da configurazione.
+
+## Passo 27: chi può fare cosa
+
+**Il problema.** Chiunque raggiunga il programma può cancellare tutti i libri.
+
+Due parole da distinguere:
+
+| Parola | Domanda | Se fallisce |
+|---|---|---|
+| **Autenticazione** | Chi sei? | `401` |
+| **Autorizzazione** | Puoi farlo? | `403` |
+
+**Le librerie** in `pom.xml`:
+
+```xml
+<dependency>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-security</artifactId>
+</dependency>
+<dependency>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-security-test</artifactId>
+    <scope>test</scope>
+</dependency>
+```
+
+Riavvia **senza scrivere altro**: ogni richiesta risponde `401`, anche le letture. Spring Security parte dalla posizione più prudente, tutto chiuso, e apri tu ciò che serve.
+
+```java
+@Configuration
+class SecurityConfiguration {
+
+    @Bean
+    SecurityFilterChain securityFilterChain(HttpSecurity http) {
+        return http
+                .authorizeHttpRequests(requests -> requests
+                        .requestMatchers(HttpMethod.GET, "/books/**").permitAll()
+                        .requestMatchers("/books/**").hasRole("LIBRARIAN")
+                        .anyRequest().authenticated())
+                .httpBasic(Customizer.withDefaults())
+                .sessionManagement(session -> session
+                        .sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .csrf(csrf -> csrf.disable())
+                .build();
+    }
+}
+```
+
+Le regole si leggono **dall'alto in basso, e vale la prima che corrisponde**:
+
+1. leggere i libri: tutti;
+2. ogni altra operazione sui libri: solo chi ha il ruolo `LIBRARIAN`;
+3. tutto il resto: chiunque abbia fatto l'accesso.
+
+Le altre righe:
+
+- `httpBasic`: nome e password inviati a ogni richiesta. Va bene per esercitarsi.
+- `STATELESS`: il server non ricorda chi sei tra una richiesta e l'altra.
+- `csrf` disattivato: è una difesa per i siti che riconoscono l'utente da un **cookie**, e qui non ce ne sono. **Non copiare questa riga senza pensarci**: il nostro gateway userà i cookie, e lì servirà attiva.
+
+### Dove avviene il controllo
+
+Prima del controller. Le richieste attraversano una serie di **filtri**, e Spring Security è uno di questi:
+
+    richiesta --> filtri (sicurezza) --> Controller --> Service --> Repository
+                     |
+                     se non puoi, si ferma qui: 401 o 403
+
+### Un utente di prova
+
+```yaml
+spring:
+  security:
+    user:
+      name: anna
+      roles: LIBRARIAN
+```
+
+La password non è scritta da nessuna parte: Spring ne genera una casuale a ogni avvio e la mostra nei log.
+
+    Using generated security password: ...
+
+In `BookApiTest` un'etichetta finge l'accesso: `@WithMockUser(roles = "LIBRARIAN")`. Al contrario, `@WithAnonymousUser` prova la richiesta di chi non ha fatto l'accesso.
+
+<details>
+<summary>File completi</summary>
+
+`book/BookApiTest.java`
+
+```java
+package it.esempio.libri.book;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.security.test.context.support.WithAnonymousUser;
+import org.springframework.security.test.context.support.WithMockUser;
+import org.springframework.test.web.servlet.assertj.MockMvcTester;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.mongodb.MongoDBContainer;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@Testcontainers
+@WithMockUser(roles = "LIBRARIAN")
+class BookApiTest {
+
+    @Container
+    @ServiceConnection
+    static MongoDBContainer mongo = new MongoDBContainer("mongo:8.0.40").withReplicaSet();
+
+    @Autowired
+    private MockMvcTester http;
+
+    @Autowired
+    private BookRepository repository;
+
+    @BeforeEach
+    void startWithoutBooks() {
+        repository.deleteAll();
+    }
+
+    @Test
+    void savesABook() {
+        assertThat(http.post().uri("/books")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"title\": \"Dune\", \"year\": 1965}"))
+                .hasStatus(201);
+
+        assertThat(repository.findAll())
+                .extracting(Book::title)
+                .containsExactly("Dune");
+    }
+
+    @Test
+    void rejectsABookWithoutTitle() {
+        assertThat(http.post().uri("/books")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"year\": 1965}"))
+                .hasStatus(400);
+
+        assertThat(repository.count()).isZero();
+    }
+
+    @Test
+    void answers404ForAnUnknownBook() {
+        assertThat(http.get().uri("/books/does-not-exist")).hasStatus(404);
+    }
+
+    @Test
+    void deletesABook() {
+        Book book = repository.save(new Book(null, "Dune", 1965, null, null));
+
+        assertThat(http.delete().uri("/books/" + book.id())).hasStatus(204);
+
+        assertThat(repository.count()).isZero();
+    }
+
+    @Test
+    void answers404WhenDeletingAnUnknownBook() {
+        assertThat(http.delete().uri("/books/does-not-exist")).hasStatus(404);
+    }
+
+    @Test
+    void rejectsAnUpdateBasedOnAnOldVersion() {
+        Book book = repository.save(new Book(null, "Dune", 1965, null, null));
+        String update = "{\"title\": \"Dune 2\", \"version\": " + book.version() + "}";
+
+        assertThat(http.put().uri("/books/" + book.id())
+                .contentType(MediaType.APPLICATION_JSON).content(update)).hasStatus(200);
+        assertThat(http.put().uri("/books/" + book.id())
+                .contentType(MediaType.APPLICATION_JSON).content(update)).hasStatus(409);
+    }
+
+    @Test
+    void importsAllBooksOrNone() {
+        assertThat(http.post().uri("/books/import")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"books": [{"title": "Dune"}, {"title": "Emma"}, {"title": "Dune"}]}
+                        """))
+                .hasStatus(409);
+
+        assertThat(repository.count()).isZero();
+    }
+
+    @Test
+    @WithAnonymousUser
+    void asksWhoYouAreBeforeDeleting() {
+        assertThat(http.delete().uri("/books/42")).hasStatus(401);
+    }
+
+    @Test
+    @WithMockUser(roles = "READER")
+    void doesNotLetAReaderDelete() {
+        assertThat(http.delete().uri("/books/42")).hasStatus(403);
+    }
+}
+```
+
+`application.yaml`
+
+```yaml
+spring:
+  application:
+    name: libri
+  mongodb:
+    uri: ${MONGODB_URI:mongodb://localhost:27018/libri?directConnection=true}
+  data:
+    mongodb:
+      auto-index-creation: true
+    web:
+      pageable:
+        max-page-size: 100
+  security:
+    user:
+      name: anna
+      roles: LIBRARIAN
+  http:
+    clients:
+      connect-timeout: 1s
+      read-timeout: 2s
+
+ratings:
+  url: ${RATINGS_URL:http://localhost:8090}
+
+books:
+  max-title-length: ${MAX_TITLE_LENGTH:50}
+  report-interval: ${REPORT_INTERVAL:PT1M}
+```
+
+</details>
+
+**Prova**, con la password letta nei log:
+
+```bash
+curl -i http://localhost:8080/books \
+  -H 'Content-Type: application/json' -d '{"title": "Dune"}'
+curl -i -u anna:PASSWORD http://localhost:8080/books \
+  -H 'Content-Type: application/json' -d '{"title": "Dune"}'
+```
+
+La prima risponde `401`, la seconda `201`.
+
+**Nel progetto vero** gli utenti staranno in Keycloak e al posto della password arriverà un token firmato, il JWT. Cambierà il modo di dire *chi sei*; le regole su *cosa puoi fare* si scrivono come qui.
+
+## Passo 28: test più mirati
+
+**Il problema.** `BookApiTest` accende tutto. Con centinaia di test così, si aspetta parecchio.
+
+**L'idea.** Accendere **solo la parte** che si vuole provare:
+
+| Etichetta | Accende | Per provare |
+|---|---|---|
+| nessuna | Niente Spring | Regole del service |
+| `@WebMvcTest` | Controller, errori, sicurezza | Risposte HTTP |
+| `@DataMongoTest` | Repository | Ricerche sul database |
+| `@RestClientTest` | Client HTTP, con un server finto | Chiamate ad altri servizi |
+| `@SpringBootTest` | Tutto | Che i pezzi stiano insieme |
+
+**Le librerie** in `pom.xml`:
+
+```xml
+<dependency>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-data-mongodb-test</artifactId>
+    <scope>test</scope>
+</dependency>
+<dependency>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-restclient-test</artifactId>
+    <scope>test</scope>
+</dependency>
+```
+
+**Solo il controller:**
+
+```java
+package it.esempio.libri.book;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.when;
+
+import it.esempio.libri.rating.RatingClient;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.security.test.context.support.WithMockUser;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.assertj.MockMvcTester;
+
+@WebMvcTest(BookController.class)
+@WithMockUser
+class BookControllerTest {
+
+    @Autowired
+    private MockMvcTester http;
+
+    @MockitoBean
+    private BookService service;
+
+    @MockitoBean
+    private RatingClient ratings;
+
+    @Test
+    void showsTheReasonWhenABookIsMissing() {
+        when(service.findById("42")).thenThrow(new BookNotFoundException("42"));
+
+        assertThat(http.get().uri("/books/42"))
+                .hasStatus(404)
+                .bodyJson().extractingPath("$.detail").isEqualTo("Nessun libro con id 42");
+    }
+}
+```
+
+`@MockitoBean` mette nel contesto di Spring un service finto. È il `mock` del passo 14, ma consegnato da Spring al controller.
+
+**Solo il repository**, con un MongoDB vero, perché vogliamo sapere se la ricerca funziona davvero:
+
+```java
+package it.esempio.libri.book;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.data.mongodb.test.autoconfigure.DataMongoTest;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.mongodb.MongoDBContainer;
+
+@DataMongoTest
+@Testcontainers
+class BookRepositoryTest {
+
+    @Container
+    @ServiceConnection
+    static MongoDBContainer mongo = new MongoDBContainer("mongo:8.0.40");
+
+    @Autowired
+    private BookRepository repository;
+
+    @Test
+    void searchesIgnoringUpperAndLowerCase() {
+        repository.save(new Book(null, "Dune", 1965, null, null));
+        repository.save(new Book(null, "Emma", 1815, null, null));
+
+        Page<Book> found = repository.findByTitleContainingIgnoreCase("DU", PageRequest.of(0, 10));
+
+        assertThat(found).extracting(Book::title).containsExactly("Dune");
+    }
+}
+```
+
+**Solo il client HTTP:**
+
+```java
+package it.esempio.libri.rating;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.restclient.test.autoconfigure.RestClientTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.client.MockRestServiceServer;
+
+@RestClientTest(value = RatingClient.class, properties = "ratings.url=http://ratings")
+@EnableConfigurationProperties(RatingProperties.class)
+class RatingClientTest {
+
+    @Autowired
+    private RatingClient client;
+
+    @Autowired
+    private MockRestServiceServer server;
+
+    @Test
+    void readsTheStars() {
+        server.expect(requestTo("http://ratings/Dune.json"))
+                .andRespond(withSuccess("{\"stars\": 5}", MediaType.APPLICATION_JSON));
+
+        assertThat(client.findByTitle("Dune").stars()).isEqualTo(5);
+    }
+
+    @Test
+    void reportsThatTheServiceIsUnavailable() {
+        server.expect(requestTo("http://ratings/Dune.json")).andRespond(withServerError());
+
+        assertThatThrownBy(() -> client.findByTitle("Dune"))
+                .isInstanceOf(RatingUnavailableException.class);
+    }
+}
+```
+
+`MockRestServiceServer` fa la parte dell'altro servizio. `@EnableConfigurationProperties` aggiunge a mano `RatingProperties`, che in un test così ridotto Spring non caricherebbe.
+
+**Prova:** `./mvnw verify`. In totale sono 17 test.
+
+## Passo 29: guardare dentro un programma acceso
+
+### Sta bene?
+
+**Il problema.** Il programma gira su un server. Come si sa se funziona, senza aprire i log?
+
+Con **Actuator**, che aggiunge indirizzi di servizio:
+
+```xml
+<dependency>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-actuator</artifactId>
+</dependency>
+```
+
+```yaml
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,metrics
+```
+
+| Indirizzo | Dice |
+|---|---|
+| `/actuator/health` | Se il programma sta bene |
+| `/actuator/metrics` | Quante richieste, quanto tempo, quanta memoria |
+
+`health` è aperto a tutti, perché lo interrogano Docker e Kubernetes. `metrics` richiede l'accesso. **Esponi solo ciò che serve**: alcuni di questi indirizzi rivelano dettagli interni.
+
+<details>
+<summary>File completi</summary>
+
+`SecurityConfiguration.java`
+
+```java
+package it.esempio.libri;
+
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.config.Customizer;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.web.SecurityFilterChain;
+
+@Configuration
+class SecurityConfiguration {
+
+    @Bean
+    SecurityFilterChain securityFilterChain(HttpSecurity http) {
+        return http
+                .authorizeHttpRequests(requests -> requests
+                        .requestMatchers(HttpMethod.GET, "/books/**").permitAll()
+                        .requestMatchers("/books/**").hasRole("LIBRARIAN")
+                        .requestMatchers("/actuator/health").permitAll()
+                        .anyRequest().authenticated())
+                .httpBasic(Customizer.withDefaults())
+                .sessionManagement(session -> session
+                        .sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .csrf(csrf -> csrf.disable())
+                .build();
+    }
+}
+```
+
+`application.yaml`
+
+```yaml
+spring:
+  application:
+    name: libri
+  mongodb:
+    uri: ${MONGODB_URI:mongodb://localhost:27018/libri?directConnection=true}
+  data:
+    mongodb:
+      auto-index-creation: true
+    web:
+      pageable:
+        max-page-size: 100
+  security:
+    user:
+      name: anna
+      roles: LIBRARIAN
+  http:
+    clients:
+      connect-timeout: 1s
+      read-timeout: 2s
+
+ratings:
+  url: ${RATINGS_URL:http://localhost:8090}
+
+books:
+  max-title-length: ${MAX_TITLE_LENGTH:50}
+  report-interval: ${REPORT_INTERVAL:PT1M}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,metrics
+```
+
+</details>
+
+```bash
+curl http://localhost:8080/actuator/health
+```
+
+    {"groups":["liveness","readiness"],"status":"UP"}
+
+### Chi l'ha configurato?
+
+Hai aggiunto la libreria di MongoDB, e il collegamento era pronto. Non è magia: Spring Boot contiene centinaia di classi `@Configuration`, come quelle che hai scritto tu, ognuna con una **condizione**:
+
+- `@ConditionalOnClass`: solo se questa libreria è presente;
+- `@ConditionalOnMissingBean`: solo se **tu** non ne hai creato uno tuo;
+- `@ConditionalOnProperty`: solo se c'è questa impostazione.
+
+La seconda spiega una cosa importante: **ciò che scrivi tu vince**. Quando hai creato la tua `SecurityFilterChain`, quella predefinita si è fatta da parte.
+
+Per vedere tutte le decisioni prese:
+
+```bash
+DEBUG=true ./mvnw spring-boot:run
+```
+
+    CONDITIONS EVALUATION REPORT
+
+    DataMongoAutoConfiguration matched:
+       - @ConditionalOnClass found required classes 'com.mongodb.client.MongoClient', ...
+
+"L'ho attivata perché ho trovato la libreria di MongoDB."
+
+## Passo 30: verifica finale
+
+Rispondi **a voce o per iscritto prima** di aprire le soluzioni. Se una non ti viene, torna al passo indicato: è normale.
+
+1. Perché il service non crea il repository con `new`? (3)
+2. Quando si usa `@Bean` invece di `@Service`? (17)
+3. Perché è pericoloso salvare il titolo richiesto in un campo del service? (17)
+4. Cosa succede se dimentichi `@Valid`? (11)
+5. Dove metti "il titolo non può essere vuoto", e dove "non più di 50 caratteri senza gli spazi"? (11)
+6. Chi trasforma un errore del service in un `404`? (12)
+7. Perché controllare i doppioni solo nel service non basta? (21)
+8. Cosa fa `@Transactional` quando esce un'eccezione? (23)
+9. Un metodo senza `@Transactional` ne chiama uno della stessa classe che ce l'ha. Si apre la transazione? (23)
+10. Che differenza c'è tra `401` e `403`? (27)
+11. Perché serve un tempo massimo quando si chiama un altro servizio? (26)
+12. Vuoi provare una regola del service. Ti serve Spring? (14 e 28)
+
+<details>
+<summary>Soluzioni</summary>
+
+1. Così riceve quello giusto da Spring, e nei test uno finto.
+2. Quando la classe non è nostra e non possiamo metterci un'etichetta.
+3. Il service è uno solo per tutte le richieste: i dati di due utenti si mescolerebbero.
+4. Le regole sui campi vengono ignorate, senza alcun avviso.
+5. La prima in `AddBookRequest`, con `@NotBlank`. La seconda nel service, perché prima bisogna ripulire il titolo.
+6. `BookExceptionHandler`, con `@RestControllerAdvice`.
+7. Due richieste contemporanee possono controllare insieme e salvare entrambe. Solo l'indice unico lo impedisce.
+8. Annulla tutte le modifiche fatte nel metodo, se è una `RuntimeException`.
+9. No: la chiamata interna non passa dal proxy.
+10. `401`: non so chi sei. `403`: so chi sei, ma non puoi.
+11. Altrimenti le richieste restano appese e il guasto si propaga al nostro servizio.
+12. No: basta `new BookService(...)` con un repository finto.
+
+</details>
+
+## La mappa di Spring
+
+Gli elementi principali, con il passo in cui li trovi. I passi da 1 a 16 sono nella [prima guida](spring-boot.md).
+
+### Creare e collegare gli oggetti
+
+| Elemento | A cosa serve | Passo |
+|---|---|---|
+| `@SpringBootApplication` | Punto di partenza | 4 |
+| `@Service`, `@Repository`, `@Component` | Crea un bean da una classe nostra | 3, 18 |
+| `@Configuration`, `@Bean` | Crea un bean da una classe non nostra | 17 |
+| `@Primary`, `@Qualifier` | Sceglie tra più bean | 19 |
+| `@Profile` | Crea il bean solo in certi ambienti | 18 |
+| `ApplicationRunner` | Esegue qualcosa all'avvio | 18 |
+| `@ConfigurationProperties`, `@ConfigurationPropertiesScan` | Legge la configurazione | 13 |
+| `@ConditionalOn...` | Come decide l'autoconfigurazione | 29 |
+
+### Web
+
+| Elemento | A cosa serve | Passo |
+|---|---|---|
+| `@RestController`, `@RequestMapping` | Risponde alle richieste | 4, 8 |
+| `@GetMapping`, `@PostMapping`, `@PutMapping`, `@DeleteMapping` | Quale richiesta | 4, 16, 20 |
+| `@RequestBody`, `@PathVariable`, `@RequestParam` | Legge i dati della richiesta | 4, 10 |
+| `@ResponseStatus`, `ResponseEntity` | Decide la risposta | 4, 12 |
+| `@Valid`, `@NotBlank`, `@Positive`, `@NotNull`, `@NotEmpty` | Controlla i dati | 11, 20, 23 |
+| `@RestControllerAdvice`, `@ExceptionHandler`, `ProblemDetail` | Gestisce gli errori | 12 |
+| `RestClient` | Chiama altri servizi | 26 |
+
+### Dati
+
+| Elemento | A cosa serve | Passo |
+|---|---|---|
+| `MongoRepository`, `findBy...` | Legge e scrive | 9, 10 |
+| `@Document`, `@Id` | Descrive ciò che si salva | 9 |
+| `@Version` | Impedisce di sovrascrivere modifiche altrui | 20 |
+| `@CompoundIndex` | Impedisce i doppioni | 21 |
+| `Pageable`, `Page` | Un pezzo alla volta | 22 |
+| `@Transactional` | O tutto o niente | 23 |
+
+### Lavori, eventi, sicurezza, controllo
+
+| Elemento | A cosa serve | Passo |
+|---|---|---|
+| `ApplicationEventPublisher`, `@EventListener`, `@TransactionalEventListener` | Annunciare fatti | 24 |
+| `@EnableScheduling`, `@Scheduled` | Lavori ripetuti | 25 |
+| `SecurityFilterChain` | Chi può fare cosa | 27 |
+| `Logger` | Scrivere cosa succede | 18 |
+| Actuator | Stato di salute e misure | 29 |
+
+### Test
+
+| Elemento | A cosa serve | Passo |
+|---|---|---|
+| `@Test`, `@BeforeEach`, `mock` | Test senza Spring | 14 |
+| `@SpringBootTest`, `@ServiceConnection` | Test di tutto, con un database vero | 14 |
+| `@WebMvcTest`, `@DataMongoTest`, `@RestClientTest` | Test di una parte | 28 |
+| `@MockitoBean` | Un bean finto | 28 |
+| `@WithMockUser` | Finge l'accesso | 27 |
+
+### Altri che potresti incontrare
+
+Non li abbiamo usati, ma nel codice di un'azienda si vedono. Basta riconoscerli:
+
+| Elemento | Significato |
+|---|---|
+| `@Autowired` su un campo | Modo più vecchio di ricevere un bean. Meglio il costruttore |
+| `@Value("${nome}")` | Legge una sola impostazione. Se sono di più, meglio `@ConfigurationProperties` |
+| `@PostConstruct`, `@PreDestroy` | Eseguono un metodo dopo la creazione del bean, o prima dello spegnimento |
+| `@Scope` | Cambia quanti oggetti crea Spring. Quasi sempre va bene uno solo |
+| `@PatchMapping` | Modifica solo alcuni campi |
+| `@RequestHeader` | Legge un'intestazione della richiesta |
+| `@Query` | Scrive a mano una ricerca, quando il nome del metodo sarebbe troppo lungo |
+| `MongoTemplate` | Operazioni su MongoDB che un repository non copre |
+| `@CreatedDate`, `@LastModifiedDate` | Date riempite da sole. Vanno accese con `@EnableMongoAuditing` |
+| `@Async` | Esegue il metodo in parallelo, senza far aspettare chi chiama. Va accesa con `@EnableAsync` |
+| `@Cacheable` | Ricorda il risultato di un metodo. Va accesa con `@EnableCaching` |
+| `@PreAuthorize` | Regola di sicurezza sopra un singolo metodo. Va accesa con `@EnableMethodSecurity` |
+| `@Entity`, `JpaRepository` | Gli equivalenti di `@Document` e `MongoRepository` per i database SQL: molto comuni in azienda |
+| `@Controller` | Come `@RestController`, ma per restituire pagine HTML |
+| `@Import` | Aggiunge una classe di configurazione, spesso nei test |
+
+### Ciò che impareremo nel progetto
+
+Questi argomenti hanno senso solo con più servizi. Avranno la loro parte di guida quando ci arriveremo:
+
+| Argomento | Fase |
+|---|---|
+| Login con Keycloak, JWT, gateway | 2 |
+| Riprovare e isolare i guasti tra servizi | 3 |
+| Messaggi con RabbitMQ, outbox, saga | 4 |
+| Tracing e raccolta delle metriche | 5 |
+
+Quando hai finito con il progetto di prova: `docker rm -f libri-mongo`.

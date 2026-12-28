@@ -65,6 +65,7 @@ Non aggiungere dipendenze senza spiegarmi a cosa servono e perché non basta ci�
 - Il single sign-on lo fornisce Keycloak: un'altra applicazione collegata allo stesso realm riusa la sessione già aperta. Nessun servizio gestisce password.
 - Ogni servizio ricontrolla il JWT da solo, senza fidarsi della rete interna.
 - Ogni servizio ha il proprio database e nessuno legge quello altrui.
+- Catalogo contiene le schede, uguali per tutti; Collezioni le copie degli utenti, che rimandano a una scheda (`docs/decisions/001-schede-e-copie-separate.md`).
 - Gli eventi possono arrivare due volte: i consumatori devono essere idempotenti.
 
 ## Struttura del repository
@@ -76,6 +77,7 @@ Non aggiungere dipendenze senza spiegarmi a cosa servono e perché non basta ci�
     infra/<strumento>/      script e configurazioni dei container
     .github/workflows/      CI
     docs/guides/            una guida per ogni tecnologia usata
+    docs/decisions/         decisioni di architettura
     .claude/agents/         subagent
 
 - Cartelle e file si creano quando servono, non prima.
@@ -145,6 +147,7 @@ In `docs/guides/` c'è una guida per ogni tecnologia usata, con l'indice in `doc
 
 - Le scrivi e le aggiorni tu, nella stessa pull request in cui si usa la tecnologia o un comando nuovo.
 - Spiegano a fondo: a cosa serve, concetti con esempi, comandi con le opzioni utili, problemi comuni.
+- Per un argomento nuovo parti da un problema concreto e da codice minimo che posso eseguire, un passo alla volta. Ogni termine arriva solo quando serve; niente elenchi di definizioni all'inizio.
 - Terminano con un diario datato: cosa è stato fatto davvero, con quali comandi e perché.
 - Verifica comandi e opzioni prima di scriverli. Mai segreti o dati personali: il repository è pubblico.
 
@@ -157,6 +160,8 @@ In `docs/guides/` c'è una guida per ogni tecnologia usata, con l'indice in `doc
 5. Produzione: log, metriche, tracing, backup, poi Kubernetes in locale con k3d.
 
 Non creare servizi in anticipo rispetto alla fase in corso.
+In ogni fase si completa prima il backend, provato con Postman, e solo dopo si passa ad Angular: non spiegarmi le due parti insieme.
+Una funzione alla volta, dall'API al database, con i suoi test, una issue e una pull request.
 
 ## Metodo di lavoro
 
