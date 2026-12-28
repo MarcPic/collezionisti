@@ -1,0 +1,6 @@
+# Solo ciò che serve a compilare entra nell'immagine.
+*
+!.mvn
+!mvnw
+!pom.xml
+!src

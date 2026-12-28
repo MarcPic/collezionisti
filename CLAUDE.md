@@ -213,4 +213,5 @@ Aggiorna questa sezione quando un passo è completato.
 - [x] MongoDB in Docker Compose
 - [ ] Servizio Catalogo con i test
 - [x] CI con GitHub Actions
+- [x] Catalogo in un container Docker
 - [ ] Subagent revisore del codice e revisore delle guide
