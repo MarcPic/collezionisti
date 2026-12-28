@@ -134,7 +134,7 @@ Una modifica è finita solo quando:
 3. Tutti i test del modulo passano: `./mvnw verify` nella cartella del servizio, lint, test e build per il frontend.
 4. Il comportamento è stato provato davvero, non solo compilato.
 5. Hai riletto il diff cercando errori, effetti sugli altri servizi e parti semplificabili.
-6. Configurazione, `.env.example`, documentazione e guide sono aggiornate.
+6. Configurazione, `.env.example` e documentazione sono aggiornate, e le guide superano i controlli della sezione "Guide".
 
 Alla fine dimmi cosa hai verificato e come. Se qualcosa fallisce o non è stato provato, dillo.
 Non disattivare né indebolire un test per farlo passare.
@@ -143,13 +143,35 @@ Test: unitari per le regole, Testcontainers per ciò che tocca MongoDB o RabbitM
 
 ## Guide
 
-In `docs/guides/` c'è una guida per ogni tecnologia usata, con l'indice in `docs/guides/README.md`. Devo poter riprendere il progetto dopo un mese leggendo solo quelle.
+In `docs/guides/` c'è una guida per ogni tecnologia usata, con l'indice in `docs/guides/README.md`. Devo poter riprendere il progetto dopo un mese leggendo solo quelle, senza chiedere a nessuno.
+Una guida incompleta o difficile da capire vale come un test che fallisce: la modifica non è finita.
 
-- Le scrivi e le aggiorni tu, nella stessa pull request in cui si usa la tecnologia o un comando nuovo.
-- Spiegano a fondo: a cosa serve, concetti con esempi, comandi con le opzioni utili, problemi comuni.
-- Per un argomento nuovo parti da un problema concreto e da codice minimo che posso eseguire, un passo alla volta. Ogni termine arriva solo quando serve; niente elenchi di definizioni all'inizio.
-- Terminano con un diario datato: cosa è stato fatto davvero, con quali comandi e perché.
-- Verifica comandi e opzioni prima di scriverli. Mai segreti o dati personali: il repository è pubblico.
+Quando si aggiornano (le scrivi e le aggiorni tu, senza che te lo chieda):
+- Nella stessa pull request in cui compare una tecnologia, un comando, un'annotazione, una variabile o un file di configurazione nuovo.
+- Quando faccio una domanda su un concetto o un comando: controlla se la risposta è nelle guide. Se manca o non è chiara, aggiungila subito e dimmi in quale punto.
+- Quando non capisco una spiegazione: quella che alla fine ha funzionato sostituisce nella guida quella poco chiara.
+- Quando incontriamo un errore: sintomo, causa e soluzione vanno nei problemi comuni.
+- Quando una modifica rende falso un passaggio già scritto: correggilo, non aggiungere una seconda versione.
+
+Cosa deve avere ogni argomento:
+1. **Il problema concreto** che risolve, prima del nome tecnico.
+2. **La spiegazione** in parole semplici. Ogni termine si spiega la prima volta che compare; niente elenchi di definizioni all'inizio.
+3. **Un esempio minimo** che posso eseguire, con il risultato atteso. Se possibile viene dal progetto.
+4. **Un diagramma testuale** quando ci sono più componenti, un ordine di passaggi o una struttura da vedere. Se una frase basta, niente diagramma.
+5. **I comandi** con il significato di ogni opzione usata.
+6. **Gli errori comuni**: come si riconoscono e come si risolvono.
+
+Per un argomento nuovo si procede un passo alla volta, dal codice più piccolo che funziona.
+Ogni guida termina con un diario datato: cosa è stato fatto davvero, con quali comandi e perché.
+
+Prima di ogni pull request rileggi le guide toccate come chi non ha mai visto il progetto, e controlla che:
+- partendo da zero i passaggi funzionino, nell'ordine in cui sono scritti;
+- comandi ed esempi siano stati eseguiti e diano il risultato indicato;
+- nessun termine o passaggio sia dato per scontato;
+- link e indice siano aggiornati;
+- non ci siano segreti o dati personali: il repository è pubblico.
+
+Completa non vuol dire lunga: togli le ripetizioni e ciò che non aiuta a capire o a fare.
 
 ## Fasi
 
@@ -172,7 +194,7 @@ Issue, branch, pull request, CI verde, merge. Repository GitHub pubblico.
 - Se una decisione cambia, aggiorna questo file nella stessa pull request.
 
 Subagent da aggiungere in `.claude/agents/` man mano:
-- Fase 1: revisore del codice (sola lettura).
+- Fase 1: revisore del codice e revisore delle guide (sola lettura). Il secondo le legge come chi non conosce il progetto e segnala ciò che manca o non si capisce; si usa a fine fase o quando una guida cambia molto.
 - Fase 2: revisore di sicurezza (sola lettura).
 - Fasi 3 e 4: architetto (sola lettura) e tester (modifica solo i test).
 
@@ -190,4 +212,4 @@ Aggiorna questa sezione quando un passo è completato.
 - [x] MongoDB in Docker Compose
 - [ ] Servizio Catalogo con i test
 - [ ] CI con GitHub Actions
-- [ ] Subagent revisore del codice
+- [ ] Subagent revisore del codice e revisore delle guide

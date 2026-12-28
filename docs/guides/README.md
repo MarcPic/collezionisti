@@ -27,7 +27,7 @@ Servono a riprendere il lavoro dopo una pausa senza dover chiedere a nessuno.
 ## Com'è fatta ogni guida
 
 1. A cosa serve la tecnologia e perché la usiamo.
-2. I concetti da conoscere, con esempi.
+2. I concetti da conoscere, con esempi e, quando aiutano, diagrammi.
 3. I comandi con le opzioni utili.
 4. I problemi comuni e come risolverli.
 5. Il diario: cosa abbiamo fatto davvero nel progetto, con la data.
