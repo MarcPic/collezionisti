@@ -73,6 +73,7 @@ Non aggiungere dipendenze senza spiegarmi a cosa servono e perché non basta ci�
     frontend/               applicazione Angular (fase 2)
     compose.yaml            ambiente locale
     .env.example            variabili richieste, senza valori segreti
+    infra/<strumento>/      script e configurazioni dei container
     .github/workflows/      CI
     docs/guides/            una guida per ogni tecnologia usata
     .claude/agents/         subagent
@@ -181,7 +182,7 @@ Aggiorna questa sezione quando un passo è completato.
 
 - [x] Preparazione del Mac
 - [x] Primo commit e repository pubblico su GitHub
-- [ ] MongoDB in Docker Compose
+- [x] MongoDB in Docker Compose
 - [ ] Servizio Catalogo con i test
 - [ ] CI con GitHub Actions
 - [ ] Subagent revisore del codice

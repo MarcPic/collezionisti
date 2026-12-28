@@ -103,7 +103,7 @@ Nelle impostazioni utente, `"claudeCode.initialPermissionMode": "default"` fa s�
 
 ## 8. Docker: prima verifica
 
-Docker esegue programmi in ambienti isolati. Un'**immagine** è il modello, un **container** è un'immagine in esecuzione. La guida completa arriverà quando avvieremo MongoDB.
+Docker esegue programmi in ambienti isolati. Un'**immagine** è il modello, un **container** è un'immagine in esecuzione. Il resto è nella guida [Docker e Docker Compose](docker.md).
 
 ```bash
 open -a Docker
