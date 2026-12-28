@@ -382,6 +382,18 @@ Confrontali: **le regole nel service sono identiche**. Le differenze sono queste
 
 Non chiami mai tu `add` o `findAll` del controller. Li chiama Spring, quando arriva la richiesta giusta.
 
+**Perché servono tutte queste etichette?** Spring non può indovinare quale metodo riguarda una richiesta. Le etichette sono le risposte alle sue domande:
+
+| Spring si chiede... | Risponde |
+|---|---|
+| Quale classe si occupa delle richieste HTTP? | `@RestController` |
+| Quale metodo chiamo se arriva `POST /books`? | `@PostMapping("/books")` |
+| Da dove prendo i dati per il parametro? | `@RequestBody`: dal JSON ricevuto |
+
+Senza etichette il metodo esiste, ma nessuno lo chiama: la risposta è `404`. È come un ufficio senza targa sulla porta: dentro c'è chi lavora, ma nessuno sa di dover bussare lì.
+
+Esiste anche `@Controller`, senza "Rest": serve per i siti in cui il server restituisce pagine HTML. Noi restituiamo dati, quindi usiamo sempre `@RestController`.
+
 **4. Ci sono dei `System.out.println` numerati.** Servono solo per il prossimo passo.
 
 ## Passo 5: guardare una richiesta che passa
@@ -585,7 +597,19 @@ Ne approfittiamo per tre pulizie:
 class BookController {
 ```
 
-I metodi aggiungono solo il resto: `@GetMapping("/count")` risponde a `/books/count`.
+I metodi aggiungono solo il resto. Spring unisce i due pezzi:
+
+    @RequestMapping sulla classe  +  etichetta sul metodo  =  indirizzo completo
+
+| Sulla classe | Sul metodo | Risponde a |
+|---|---|---|
+| `/books` | `@PostMapping` | `POST /books` |
+| `/books` | `@GetMapping` | `GET /books` |
+| `/books` | `@GetMapping("/count")` | `GET /books/count` |
+
+**Perché `@PostMapping` ora è senza percorso?** Perché non c'è niente da aggiungere: `/books` è già scritto sopra la classe.
+
+I primi due hanno lo **stesso indirizzo**, ma non si confondono: li distingue il tipo di richiesta, `POST` o `GET`.
 
 <details>
 <summary>File completi</summary>
@@ -1286,6 +1310,15 @@ class BookExceptionHandler {
 - `@ExceptionHandler`: "questo metodo ne gestisce uno". Quale, lo dice il parametro: `notFound` riceve un `BookNotFoundException`.
 - `MethodArgumentNotValidException` è l'errore lanciato da Spring quando `@Valid` trova dati sbagliati. Noi raccogliamo i messaggi che avevamo scritto nelle annotazioni.
 - `ProblemDetail` è un formato standard per gli errori: stato, titolo e dettaglio.
+
+**E se il JSON non si riesce nemmeno a leggere?** Una richiesta passa due controlli, in quest'ordine:
+
+| | Cosa fa Spring | Esempio sbagliato | Errore |
+|---|---|---|---|
+| 1. Lettura | Trasforma il JSON nell'oggetto Java | `"year": "ieri"`, o una graffa mancante | `HttpMessageNotReadableException` |
+| 2. Validazione | `@Valid` controlla i valori | titolo vuoto | `MethodArgumentNotValidException` |
+
+Se si ferma al primo, il secondo non parte, e `invalidRequest` non viene chiamato: serve un altro metodo per l'altro errore. Nel Catalogo c'è, in `CatalogItemExceptionHandler`: risponde con un testo fisso, perché il messaggio originale contiene dettagli interni come i nomi delle classi.
 
 **4. Il controller torna semplicissimo:**
 

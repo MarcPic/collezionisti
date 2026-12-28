@@ -1,0 +1,112 @@
+package it.collezionisti.catalog.item;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import it.collezionisti.catalog.TestcontainersConfiguration;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.assertj.MockMvcTester;
+import org.springframework.test.web.servlet.assertj.MvcTestResult;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@Import(TestcontainersConfiguration.class)
+class CatalogItemApiTest {
+
+    @Autowired
+    private MockMvcTester http;
+
+    @Autowired
+    private CatalogItemRepository repository;
+
+    @BeforeEach
+    void startWithoutItems() {
+        repository.deleteAll();
+    }
+
+    @Test
+    void savesAnItem() {
+        MvcTestResult response = post("""
+                {
+                  "name": "2 euro",
+                  "category": "COIN",
+                  "year": 2015,
+                  "originalValue": { "amount": 2, "currency": "euro" }
+                }
+                """);
+
+        assertThat(response).hasStatus(HttpStatus.CREATED);
+        assertThat(response).bodyJson().extractingPath("$.name").isEqualTo("2 euro");
+        assertThat(repository.findAll())
+                .extracting(CatalogItem::name)
+                .containsExactly("2 euro");
+    }
+
+    @Test
+    void savesAnItemWithoutYear() {
+        MvcTestResult response = post("""
+                {
+                  "name": "One Piece 1",
+                  "category": "MANGA",
+                  "originalValue": { "amount": 5.20, "currency": "euro" }
+                }
+                """);
+
+        assertThat(response).hasStatus(HttpStatus.CREATED);
+        assertThat(repository.count()).isEqualTo(1);
+    }
+
+    @Test
+    void rejectsAnItemWithoutRequiredFields() {
+        MvcTestResult response = post("{}");
+
+        assertRejected(response,
+                "Il nome è obbligatorio. Il valore originale è obbligatorio. La categoria è obbligatoria");
+    }
+
+    @Test
+    void rejectsAnInvalidOriginalValue() {
+        MvcTestResult response = post("""
+                {
+                  "name": "2 euro",
+                  "category": "COIN",
+                  "originalValue": { "amount": 0, "currency": " " }
+                }
+                """);
+
+        assertRejected(response, "L'importo deve essere maggiore di zero. La valuta è obbligatoria");
+    }
+
+    @Test
+    void rejectsAnUnknownCategory() {
+        MvcTestResult response = post("""
+                {
+                  "name": "Fiat 500",
+                  "category": "CAR",
+                  "originalValue": { "amount": 1, "currency": "euro" }
+                }
+                """);
+
+        assertRejected(response,
+                "La richiesta non è leggibile: controlla il formato JSON e i valori inviati");
+    }
+
+    private MvcTestResult post(String json) {
+        return http.post().uri("/api/v1/items")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json)
+                .exchange();
+    }
+
+    private void assertRejected(MvcTestResult response, String explanation) {
+        assertThat(response).hasStatus(HttpStatus.BAD_REQUEST);
+        assertThat(response).bodyJson().extractingPath("$.detail").isEqualTo(explanation);
+        assertThat(repository.count()).isZero();
+    }
+}

@@ -1,0 +1,85 @@
+# Postman
+
+Indice:
+
+1. [A cosa serve](#1-a-cosa-serve)
+2. [Inviare una richiesta](#2-inviare-una-richiesta)
+3. [Leggere la risposta](#3-leggere-la-risposta)
+4. [Problemi comuni](#4-problemi-comuni)
+5. [Diario del progetto](#5-diario-del-progetto)
+
+## 1. A cosa serve
+
+Un'API non ha pagine da guardare: riceve richieste HTTP e risponde con dati. Il browser, dalla barra degli indirizzi, sa fare solo richieste `GET`, cioè "leggi". Per creare una scheda serve una `POST` con dei dati dentro.
+
+**Postman** invia qualsiasi richiesta e mostra la risposta. Prende il posto del frontend finché non c'è, così il backend si prova da solo.
+
+L'installazione è nella [preparazione del Mac](preparazione-mac.md#6-compass-e-postman). Con un account, Postman copia le richieste sul proprio cloud: non salvarci password o token reali.
+
+## 2. Inviare una richiesta
+
+Prima avvia il servizio: [avviare il Catalogo](spring-boot-riferimento.md#avviare-il-catalogo-sul-mac).
+
+Esempio: creare una scheda.
+
+1. **New**, poi **HTTP** (oppure il `+` in alto).
+2. A sinistra dell'indirizzo scegli il metodo: **POST**.
+3. Scrivi l'indirizzo: `http://localhost:8080/api/v1/items`
+4. Apri **Body**, scegli **raw** e poi **JSON** al posto di `Text`.
+5. Incolla i dati e premi **Send**:
+
+```json
+{
+  "name": "2 euro",
+  "category": "COIN",
+  "year": 2015,
+  "originalValue": {
+    "amount": 2,
+    "currency": "euro"
+  }
+}
+```
+
+Le parti dell'indirizzo:
+
+| Parte | Significato |
+|---|---|
+| `localhost` | Questo Mac |
+| `8080` | La porta su cui ascolta Spring |
+| `/api/v1/items` | Il percorso scritto in `@RequestMapping` |
+
+Scegliere **JSON** non cambia solo i colori: aggiunge l'intestazione `Content-Type: application/json`, che dice al servizio come leggere i dati.
+
+## 3. Leggere la risposta
+
+Guarda prima il numero, poi il testo.
+
+| Codice | Significato |
+|---|---|
+| `201 Created` | Creato: la risposta contiene la scheda con il suo `id` |
+| `400 Bad Request` | I dati inviati sono sbagliati |
+| `500 Internal Server Error` | Errore nel servizio: la causa è nel terminale dove gira |
+
+Per vedere la scheda salvata, apri Compass: database `catalog`, raccolta `items`.
+
+Prova sempre anche una richiesta **sbagliata**, per esempio senza `name`: deve ricevere `400`, e nel database non deve arrivare nulla.
+
+## 4. Problemi comuni
+
+| Sintomo | Causa e soluzione |
+|---|---|
+| `Could not send request` | Il servizio è spento, o la porta è sbagliata |
+| `404` | L'indirizzo non corrisponde a nessun `@RequestMapping` |
+| `405` | L'indirizzo esiste ma non accetta quel metodo: spesso è rimasto `GET` |
+| `415` | Il formato è rimasto `Text`: scegli `JSON` |
+| `400` con dati che sembrano giusti | Controlla virgole e virgolette del JSON, e che la categoria sia `COIN` o `MANGA`, in maiuscolo |
+
+## 5. Diario del progetto
+
+### 28 dicembre 2026: la prima scheda
+
+Issue 7, branch `7-create-item`. Catalogo avviato sul Mac e collegato al MongoDB di Docker.
+
+- Scheda "2 euro" completa: salvata in `catalog`, raccolta `items`.
+- Scheda senza nome: rifiutata, nel database non è arrivato nulla.
+- Il motivo del rifiuto compariva solo nel terminale del servizio, non nella risposta: da qui la gestione degli errori.

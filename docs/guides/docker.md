@@ -95,17 +95,35 @@ Crea il file chiave e poi passa il controllo all'avvio normale dell'immagine uff
 
 Controlla che il nodo accetti scritture. Al primo avvio crea anche il replica set, perché si può fare solo a database acceso.
 
+### `infra/mongodb/create-users.js`
+
+Crea l'utente `catalog`, con cui il servizio Catalogo entra in MongoDB.
+
+**Perché non usare `admin`?** L'amministratore può leggere e modificare ogni database. Se il Catalogo entrasse come `admin`, un suo errore o una password rubata metterebbero a rischio anche i dati degli altri servizi. È come dare le chiavi di tutto il palazzo a chi lavora in una stanza sola.
+
+L'utente `catalog` ha un solo permesso:
+
+```js
+roles: [{ role: "readWrite", db: "catalog" }]
+```
+
+- `role: "readWrite"`: può leggere, scrivere e creare indici;
+- `db: "catalog"`: ma solo nel database `catalog`. Altrove MongoDB risponde `not authorized`.
+
+Lo script segue tre passi: entra come amministratore, perché solo lui può creare utenti; guarda se l'utente `catalog` esiste; se manca lo crea, altrimenti ne aggiorna password e permessi. Per questo si può rilanciare senza danni.
+
 ### `.env` e `.env.example`
 
 `.env` contiene i valori veri ed è escluso da Git. `.env.example` è pubblico e mostra quali variabili servono, senza segreti.
 
 ## 5. Uso quotidiano
 
-**La prima volta**, crea `.env` con una password casuale:
+**La prima volta**, crea `.env` con due password casuali, una per l'amministratore e una per il Catalogo:
 
 ```bash
 cp .env.example .env
 sed -i '' "s/^MONGO_ROOT_PASSWORD=.*/MONGO_ROOT_PASSWORD=$(openssl rand -hex 24)/" .env
+sed -i '' "s/^MONGO_CATALOG_PASSWORD=.*/MONGO_CATALOG_PASSWORD=$(openssl rand -hex 24)/" .env
 ```
 
 `openssl rand -hex 24` genera 48 caratteri casuali e `sed -i ''` li scrive nella riga giusta del file.
@@ -116,6 +134,22 @@ sed -i '' "s/^MONGO_ROOT_PASSWORD=.*/MONGO_ROOT_PASSWORD=$(openssl rand -hex 24)
 docker compose up -d --wait
 docker compose ps
 ```
+
+**Per creare l'utente del Catalogo**, una volta sola:
+
+```bash
+echo "MONGO_CATALOG_PASSWORD=$(openssl rand -hex 24)" >> .env
+docker compose up -d --wait
+docker compose exec mongodb mongosh --quiet --nodb /scripts/create-users.js
+```
+
+1. `>>` aggiunge una riga in fondo al file, senza toccare le altre. Attenzione: con un solo `>` il file verrebbe **sostituito** e perderesti le altre password. Se hai creato `.env` con i comandi della prima volta, la password c'è già: salta questo comando.
+2. `up` ricrea il container, perché legge le variabili solo quando nasce. I dati restano nel volume.
+3. `exec` esegue un comando dentro il container già acceso. `mongosh` è il programma per dare comandi a MongoDB; `--quiet` toglie i messaggi iniziali; `--nodb` non lo collega subito, perché al collegamento pensa lo script.
+
+Deve rispondere `Utente catalog creato`.
+
+Dopo un `docker compose down -v` l'utente sparisce insieme ai dati: rilancia solo il terzo comando, dopo `up`. Per cambiare la password, modifica la riga in `.env` e rilancia il secondo e il terzo: risponderà `Utente catalog aggiornato`.
 
 **Quando hai finito:**
 
@@ -169,7 +203,9 @@ I comandi `prune` eliminano ciò che Docker considera inutilizzato, in **tutti**
 | `port is already allocated` o `address already in use` | La porta è occupata: cambia `MONGO_PORT` in `.env` |
 | Il container resta `unhealthy` | Leggi `docker compose logs --tail 50 mongodb` |
 | Il container diventa `unhealthy` dopo un cambio di branch o un merge | Git può eliminare e ricreare `infra/mongodb`: il container resta collegato alla cartella vecchia, ormai vuota, e non trova più lo script di controllo. Ricrealo con `docker compose up -d --force-recreate --wait`; i dati restano nel volume |
-| `Authentication failed` dopo aver cambiato la password in `.env` | L'utente viene creato solo al primo avvio con volume vuoto. Rimetti la password di prima, oppure, se i dati non servono, `docker compose down -v` e riavvia |
+| `Authentication failed` con l'utente `catalog` | L'utente non esiste ancora o la password in `.env` è cambiata: `docker compose up -d --wait` e poi rilancia `create-users.js` (sezione 5) |
+| `not authorized on ...` | L'utente è entrato, ma non ha il permesso su quel database: `catalog` può usare solo il database `catalog` |
+| `Authentication failed` con `admin`, dopo aver cambiato la password in `.env` | L'utente `admin` viene creato solo al primo avvio con volume vuoto. Rimetti la password di prima, oppure, se i dati non servono, `docker compose down -v` e riavvia |
 
 ## 8. Diario del progetto
 
@@ -179,6 +215,17 @@ Issue 3, branch `3-mongodb-compose`.
 
 - **Versione 8.0.40**: versione principale matura, supportata fino a ottobre 2029. La 9.0 era uscita da tre mesi.
 - **Autenticazione attiva anche in locale**: così l'ambiente somiglia a quello di produzione.
-- **Un solo utente amministratore**, per ora. L'utente del servizio Catalogo, con meno permessi, è da decidere quando creeremo il servizio.
+- **Un solo utente amministratore**, per ora. L'utente del Catalogo è arrivato con la issue 7, qui sotto.
 
 Prove fatte: senza `.env` Compose si ferma con un messaggio chiaro; senza login e con password errata l'accesso è negato; una transazione annullata non lascia dati; i dati restano dopo `down` e `up`.
+
+### 28 dicembre 2026: utente del Catalogo
+
+Issue 7, branch `7-create-item`.
+
+- **Un utente per servizio**, invece di usare `admin` per tutti: così è MongoDB a impedire che un servizio legga il database di un altro.
+- **Script lanciato a mano**, invece che automatico: serve una volta sola e si vede cosa fa.
+
+Prove fatte su un MongoDB temporaneo: l'utente legge, scrive e crea indici in `catalog`; negli altri database riceve `not authorized`; con la password errata non entra; rilanciando lo script dopo aver cambiato la password, quella vecchia smette di funzionare.
+
+Sul database del progetto l'utente è stato creato con i tre comandi della sezione 5. Controllo finale: entra come `catalog`, ha solo `readWrite` su `catalog`, altrove è respinto.
