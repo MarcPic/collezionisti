@@ -32,4 +32,9 @@ class CatalogItemExceptionHandler {
     ProblemDetail notFound(CatalogItemNotFoundException error) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, error.getMessage());
     }
+
+    @ExceptionHandler
+    ProblemDetail invalidItem(InvalidCatalogItemException error) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, error.getMessage());
+    }
 }

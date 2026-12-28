@@ -36,8 +36,34 @@ Esempio: creare una scheda.
   "originalValue": {
     "amount": 2,
     "currency": "euro"
+  },
+  "coin": {
+    "country": "Italia"
   }
 }
+```
+
+Ogni categoria vuole il proprio gruppo di dati, e solo quello. Una moneta ha `coin`, come qui sopra. Un manga ha `manga`:
+
+```json
+{
+  "name": "One Piece 1",
+  "category": "MANGA",
+  "originalValue": {
+    "amount": 5.20,
+    "currency": "euro"
+  },
+  "manga": {
+    "volume": 1,
+    "publisher": "Star Comics"
+  }
+}
+```
+
+Se il gruppo manca, o è quello dell'altra categoria, la risposta è `400`:
+
+```json
+{ "detail": "Una moneta richiede solo il gruppo coin, un manga solo il gruppo manga", "status": 400, "title": "Bad Request" }
 ```
 
 Le parti dell'indirizzo:
@@ -116,6 +142,8 @@ La risposta è `200 OK` con la scheda aggiornata.
 
 Per non perdere nulla: leggi la scheda con una `GET`, copia la risposta nel Body, correggi ciò che serve. L'`id` nel Body viene ignorato: conta quello nell'indirizzo.
 
+Le schede create prima dei gruppi hanno `coin` e `manga` a `null`: si leggono, ma per modificarle devi aggiungere il gruppo giusto.
+
 | Sbaglio | Risposta | La scheda salvata |
 |---|---|---|
 | L'`id` non esiste | `404` | Non ne viene creata una nuova |
@@ -186,3 +214,7 @@ Issue 19, branch `19-delete-item`: `DELETE /api/v1/items/{id}`. Con questa il Ca
 ### 28 dicembre 2026: cercare per nome
 
 Issue 23, branch `23-search-items`: `GET /api/v1/items/search?name=...`. Provata la ricerca di `euro`.
+
+### 28 dicembre 2026: i dati di monete e manga
+
+Issue 25, branch `25-category-details`: creati una moneta con il paese e un manga con volume ed editore, e provato un volume negativo.

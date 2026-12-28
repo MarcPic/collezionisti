@@ -14,6 +14,7 @@ class CatalogItemService {
     }
 
     CatalogItem create(CatalogItemRequest request) {
+        checkDetails(request);
         return repository.save(toItem(null, request));
     }
 
@@ -32,6 +33,7 @@ class CatalogItemService {
 
     CatalogItem update(String id, CatalogItemRequest request) {
         findById(id);
+        checkDetails(request);
         return repository.save(toItem(id, request));
     }
 
@@ -40,12 +42,28 @@ class CatalogItemService {
         repository.deleteById(id);
     }
 
+    private void checkDetails(CatalogItemRequest request) {
+        boolean validCoin = request.category() == Category.COIN
+                && request.coin() != null
+                && request.manga() == null;
+        boolean validManga = request.category() == Category.MANGA
+                && request.manga() != null
+                && request.coin() == null;
+
+        if (!validCoin && !validManga) {
+            throw new InvalidCatalogItemException(
+                    "Una moneta richiede solo il gruppo coin, un manga solo il gruppo manga");
+        }
+    }
+
     private CatalogItem toItem(String id, CatalogItemRequest request) {
         return new CatalogItem(
             id,
             request.name().strip(),
             request.category(),
             request.year(),
-            request.originalValue());
+            request.originalValue(),
+            request.coin(),
+            request.manga());
     }
 }

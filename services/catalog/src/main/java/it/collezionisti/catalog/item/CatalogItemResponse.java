@@ -5,7 +5,9 @@ record CatalogItemResponse(
     String name,
     Category category,
     Integer year,
-    OriginalValue originalValue) {
+    OriginalValue originalValue,
+    CoinDetails coin,
+    MangaDetails manga) {
 
     static CatalogItemResponse from(CatalogItem item) {
         return new CatalogItemResponse(
@@ -13,6 +15,8 @@ record CatalogItemResponse(
             item.name(),
             item.category(),
             item.year(),
-            item.originalValue());
+            item.originalValue(),
+            item.coin(),
+            item.manga());
     }
 }
