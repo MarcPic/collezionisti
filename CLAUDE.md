@@ -16,6 +16,7 @@ Ogni utente cataloga i propri pezzi (monete, manga e altro), cerca quelli degli 
 - Puoi scrivere tu le parti ripetitive: Dockerfile, configurazioni, dati di prova.
 - Lascia a me sicurezza, logica degli scambi e modello dei dati: spiega le alternative e fai review, la decisione è mia.
 - Quando scrivi codice tu, spiegami come funziona: devo poterlo modificare da solo.
+- Se introduci un concetto nuovo, spiegalo a fondo e con un esempio prima di farmi lanciare comandi: non dare per scontato che lo conosca.
 
 ## Principi
 
@@ -73,6 +74,7 @@ Non aggiungere dipendenze senza spiegarmi a cosa servono e perché non basta ci�
     compose.yaml            ambiente locale
     .env.example            variabili richieste, senza valori segreti
     .github/workflows/      CI
+    docs/guides/            una guida per ogni tecnologia usata
     .claude/agents/         subagent
 
 - Cartelle e file si creano quando servono, non prima.
@@ -129,12 +131,21 @@ Una modifica è finita solo quando:
 3. Tutti i test del modulo passano: `./mvnw verify` nella cartella del servizio, lint, test e build per il frontend.
 4. Il comportamento è stato provato davvero, non solo compilato.
 5. Hai riletto il diff cercando errori, effetti sugli altri servizi e parti semplificabili.
-6. Configurazione, `.env.example` e documentazione sono aggiornate.
+6. Configurazione, `.env.example`, documentazione e guide sono aggiornate.
 
 Alla fine dimmi cosa hai verificato e come. Se qualcosa fallisce o non è stato provato, dillo.
 Non disattivare né indebolire un test per farlo passare.
 
 Test: unitari per le regole, Testcontainers per ciò che tocca MongoDB o RabbitMQ (niente database simulati).
+
+## Guide
+
+In `docs/guides/` c'è una guida per ogni tecnologia usata, con l'indice in `docs/guides/README.md`. Devo poter riprendere il progetto dopo un mese leggendo solo quelle.
+
+- Le scrivi e le aggiorni tu, nella stessa pull request in cui si usa la tecnologia o un comando nuovo.
+- Spiegano a fondo: a cosa serve, concetti con esempi, comandi con le opzioni utili, problemi comuni.
+- Terminano con un diario datato: cosa è stato fatto davvero, con quali comandi e perché.
+- Verifica comandi e opzioni prima di scriverli. Mai segreti o dati personali: il repository è pubblico.
 
 ## Fasi
 
@@ -169,7 +180,7 @@ Per provare le API si usa Postman, per guardare i dati MongoDB Compass.
 Aggiorna questa sezione quando un passo è completato.
 
 - [x] Preparazione del Mac
-- [ ] Primo commit e repository pubblico su GitHub
+- [x] Primo commit e repository pubblico su GitHub
 - [ ] MongoDB in Docker Compose
 - [ ] Servizio Catalogo con i test
 - [ ] CI con GitHub Actions
