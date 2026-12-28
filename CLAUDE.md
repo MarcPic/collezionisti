@@ -211,5 +211,5 @@ Aggiorna questa sezione quando un passo è completato.
 - [x] Primo commit e repository pubblico su GitHub
 - [x] MongoDB in Docker Compose
 - [ ] Servizio Catalogo con i test
-- [ ] CI con GitHub Actions
+- [x] CI con GitHub Actions
 - [ ] Subagent revisore del codice e revisore delle guide
