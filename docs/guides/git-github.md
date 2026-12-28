@@ -130,13 +130,13 @@ Spesso abbreviata in PR. È una pagina su GitHub che dice: "nel mio branch ci so
 - la descrizione di cosa cambia e perché;
 - i commit;
 - le differenze riga per riga, che si possono commentare;
-- il risultato dei controlli automatici (la CI, che aggiungeremo nella fase 1).
+- il risultato dei controlli automatici (la CI, spiegata nella guida [GitHub Actions](github-actions.md)).
 
 Il nome significa "richiesta di *pull*": chiedi al progetto principale di "tirare dentro" il tuo lavoro. Aprirla **non cambia `main`**: succede solo con il merge.
 
 Se dopo l'apertura fai altri commit nello stesso branch e li carichi con `git push`, la pull request si aggiorna da sola. Non serve aprirne un'altra.
 
-**Chi la controlla se lavori da solo?** GitHub non permette di approvare le proprie pull request, ma il merge resta possibile perché non abbiamo reso obbligatoria l'approvazione. Rileggere tutte le differenze in una pagina diversa dall'editor fa comunque trovare molti errori. In più ci saranno la CI e il revisore di Claude.
+**Chi la controlla se lavori da solo?** GitHub non permette di approvare le proprie pull request, ma il merge resta possibile perché non abbiamo reso obbligatoria l'approvazione. Sono obbligatori invece [i test verdi](github-actions.md#6-bloccare-il-merge-se-è-rosso). Rileggere tutte le differenze in una pagina diversa dall'editor fa comunque trovare molti errori. In più c'è la CI, e ci sarà il revisore di Claude.
 
 ### Come si collegano
 
@@ -212,7 +212,7 @@ gh pr create --title "Aggiunge le guide del progetto" --body "Closes #1"
 gh pr view --web
 ```
 
-**9. Unisci e fai pulizia.** Il comando unisce la pull request, elimina il branch online e quello locale e ti riporta su `main`.
+**9. Aspetta che i test siano verdi, poi unisci e fai pulizia.** `gh pr checks --watch` mostra a che punto sono: finché non passano, GitHub rifiuta il merge. Il comando qui sotto unisce la pull request, elimina il branch online e quello locale e ti riporta su `main`.
 
 ```bash
 gh pr merge --squash --delete-branch

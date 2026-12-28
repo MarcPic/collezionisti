@@ -7,6 +7,7 @@ Servono a riprendere il lavoro dopo una pausa senza dover chiedere a nessuno.
 |---|---|
 | [Preparazione del Mac](preparazione-mac.md) | Terminale, Homebrew, Java, Node, Angular CLI, VS Code, prime prove con Docker |
 | [Git e GitHub](git-github.md) | Commit, branch, issue, pull request, comandi e soluzioni ai problemi comuni |
+| [GitHub Actions](github-actions.md) | Test automatici a ogni pull request: quando partono e come leggere il risultato |
 | [Docker e Docker Compose](docker.md) | Immagini, container, volumi, avvio di MongoDB in locale |
 | [Postman](postman.md) | Inviare richieste alle API e leggere le risposte |
 | [Java](java.md) | Il Java moderno che usiamo nel progetto, con esempi ed esercizio |
