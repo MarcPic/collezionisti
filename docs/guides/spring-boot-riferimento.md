@@ -735,3 +735,13 @@ Issue 7, branch `7-create-item`. È la prima API del Catalogo: `POST /api/v1/ite
 I test: `CatalogItemServiceTest` controlla la regola degli spazi con un repository finto; `CatalogItemApiTest` manda richieste vere e controlla cosa arriva in un MongoDB temporaneo. Togliendo apposta `.strip()`, `@Valid` o la gestione degli errori, i test falliscono: quindi si accorgono di questi sbagli.
 
 `TestcontainersConfiguration` è diventata `public`, perché la usa anche il package `item`.
+
+### 28 dicembre 2026: leggere una scheda
+
+Issue 11, branch `11-read-item`: `GET /api/v1/items/{id}`.
+
+- **`200`** con la scheda, oppure **`404`** con l'id cercato nella spiegazione.
+- **L'errore ha un nome suo**, `CatalogItemNotFoundException`: lo lancia il service, lo trasforma in risposta `CatalogItemExceptionHandler`. Prima di gestirlo, la risposta era `500`, come se il servizio fosse rotto.
+- **Due errori fatti e corretti:** restituire direttamente l'`Optional` ([guida Java](java.md#9-optional)) e usare `@RequestParam` al posto di `@PathVariable` ([passo 10](spring-boot.md#da-dove-arriva-il-dato)).
+
+I test nuovi sono due, uno per la scheda che esiste e uno per quella che non c'è. Rimettendo `@RequestParam` falliscono entrambi; togliendo la gestione dell'errore fallisce il secondo.

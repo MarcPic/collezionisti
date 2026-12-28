@@ -917,6 +917,23 @@ Spring Data legge il nome come una frase: *trova per titolo che contiene, ignora
 
 Le due con `year` funzioneranno dal passo 11, quando `Book` avrà anche l'anno.
 
+### Da dove arriva il dato?
+
+Ogni parametro di un controller prende il valore da un punto preciso della richiesta. L'etichetta dice quale:
+
+    GET /books/42            ?title=dune          { "title": "Dune" }
+               |                    |                      |
+         @PathVariable        @RequestParam          @RequestBody
+         parte del percorso   dopo il ?              nel corpo (POST)
+
+| Etichetta | Si usa per |
+|---|---|
+| `@PathVariable` | Dire **quale** elemento: senza, l'indirizzo non avrebbe senso |
+| `@RequestParam` | Cercare, filtrare, scegliere la pagina: spesso è facoltativo |
+| `@RequestBody` | Inviare i dati da salvare |
+
+**Errore comune: `@RequestParam` al posto di `@PathVariable`.** Il codice si compila, ma `GET /books/42` risponde `400 Bad Request` anche se il libro esiste. Spring vede il `42` nel percorso, ma il metodo gli chiede un `?id=...` che non c'è. Soluzione: se nel percorso c'è `{id}`, il parametro vuole `@PathVariable`.
+
 <details>
 <summary>File completi</summary>
 
@@ -1416,6 +1433,85 @@ Il viaggio di un errore:
     Service lancia BookNotFoundException
         --> attraversa il Controller, che non se ne occupa
             --> BookExceptionHandler lo trasforma in 404
+
+### Come fa Spring a scegliere il metodo giusto?
+
+Nessuno nel nostro codice chiama `notFound`: lo fa Spring, in due momenti.
+
+**1. All'avvio prepara una tabella.** Trova la classe con `@RestControllerAdvice`, guarda i metodi con `@ExceptionHandler` e di ognuno legge il **tipo del parametro**:
+
+| Se arriva un errore di tipo | Chiama |
+|---|---|
+| `BookNotFoundException` | `notFound` |
+| `InvalidBookException` | `invalidBook` |
+| `MethodArgumentNotValidException` | `invalidRequest` |
+
+**2. A ogni richiesta** chiama il controller dentro un `try`. Se esce un errore lo prende, ne guarda il tipo, cerca la riga nella tabella e chiama quel metodo, passandogli l'errore:
+
+    throw new BookNotFoundException("42")
+                    |
+        Spring lo prende con un catch
+                    |
+        di che tipo è? BookNotFoundException
+                    |
+        cerca il tipo nella tabella --> notFound
+                    |
+        chiama notFound(errore) --> 404
+
+Conta solo il tipo. Il nome del metodo è libero: `notFound` potrebbe chiamarsi in qualsiasi altro modo.
+
+Questo programma fa la stessa cosa in piccolo, senza Spring. Salvalo come `Prova.java` ed eseguilo con `java Prova.java`:
+
+```java
+import java.util.function.Function;
+
+
+class SchedaNonTrovata extends RuntimeException {
+    SchedaNonTrovata(String id) {
+        super("Nessuna scheda con id: " + id);
+    }
+}
+
+// Il "service": lancia l'errore e non sa chi lo gestirà.
+String cercaScheda(String id) {
+    throw new SchedaNonTrovata(id);
+}
+
+// I due "gestori".
+String nonTrovata(RuntimeException errore) {
+    return "404 " + errore.getMessage();
+}
+
+String datiSbagliati(RuntimeException errore) {
+    return "400 " + errore.getMessage();
+}
+
+void main() {
+    // 1. All'avvio: per ogni tipo di errore, il metodo che lo gestisce.
+    Map<Class<?>, Function<RuntimeException, String>> tabella = Map.of(
+            SchedaNonTrovata.class, this::nonTrovata,
+            IllegalArgumentException.class, this::datiSbagliati);
+
+    // 2. A ogni richiesta: prova, e se arriva un errore cerca il suo tipo nella tabella.
+    try {
+        IO.println("200 " + cercaScheda("42"));
+    } catch (RuntimeException errore) {
+        IO.println("Tipo dell'errore: " + errore.getClass().getSimpleName());
+        IO.println(tabella.get(errore.getClass()).apply(errore));
+    }
+}
+```
+
+    Tipo dell'errore: SchedaNonTrovata
+    404 Nessuna scheda con id: 42
+
+`errore.getClass()` è la chiave di tutto: ogni oggetto Java sa di che tipo è, e basta chiederglielo.
+
+**Casi particolari:**
+
+- **Due metodi adatti:** vince il più preciso. Con un metodo per `RuntimeException` e uno per `BookNotFoundException`, un libro non trovato va al secondo.
+- **Due metodi per lo stesso tipo:** Spring non sa scegliere e segnala `Ambiguous @ExceptionHandler method`.
+- **Nessun metodo adatto:** per un errore nostro la risposta è `500`.
 
 ## Passo 13: cambiare un valore senza toccare il codice
 

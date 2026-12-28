@@ -101,6 +101,16 @@ code --list-extensions
 
 Nelle impostazioni utente, `"claudeCode.initialPermissionMode": "default"` fa sì che ogni nuova sessione di Claude Code chieda conferma prima di modificare i file.
 
+**Problema comune: una modifica fatta da altri sparisce.** Se un programma, per esempio Claude Code, cambia un file che hai aperto e in cui stai già scrivendo, VS Code può mostrare ancora la versione vecchia. Salvando, sovrascrivi quella nuova:
+
+    Claude aggiunge due test      -->  sul disco: con i test
+    VS Code ha la versione vecchia
+    premi Cmd + S                 -->  sul disco: senza i test
+
+- **Prima di scrivere** in un file appena modificato da altri, controlla che la modifica si veda. Se non si vede, chiudi la scheda e riaprila.
+- **Se VS Code avvisa** che il contenuto del file è più recente, non sovrascrivere: confronta le due versioni.
+- **Per sapere cosa è cambiato** rispetto all'ultimo commit: `git diff NOME_FILE`.
+
 ## 8. Docker: prima verifica
 
 Docker esegue programmi in ambienti isolati. Un'**immagine** è il modello, un **container** è un'immagine in esecuzione. Il resto è nella guida [Docker e Docker Compose](docker.md).

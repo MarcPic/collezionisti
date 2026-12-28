@@ -50,14 +50,32 @@ Le parti dell'indirizzo:
 
 Scegliere **JSON** non cambia solo i colori: aggiunge l'intestazione `Content-Type: application/json`, che dice al servizio come leggere i dati.
 
+### Leggere una scheda
+
+1. Crea una scheda come sopra e copia l'`id` dalla risposta, senza virgolette.
+2. Apri una nuova richiesta con il `+` e lascia il metodo **GET**.
+3. Metti l'`id` in fondo all'indirizzo e premi **Send**:
+
+```
+http://localhost:8080/api/v1/items/ID_COPIATO
+```
+
+Il **Body** resta vuoto: per leggere basta l'indirizzo. La risposta è `200 OK` con la scheda. Con un `id` inventato, per esempio `42`, è `404`:
+
+```json
+{ "detail": "Nessuna scheda con id: 42", "status": 404, "title": "Not Found" }
+```
+
 ## 3. Leggere la risposta
 
 Guarda prima il numero, poi il testo.
 
 | Codice | Significato |
 |---|---|
+| `200 OK` | Letto: la risposta contiene ciò che hai chiesto |
 | `201 Created` | Creato: la risposta contiene la scheda con il suo `id` |
 | `400 Bad Request` | I dati inviati sono sbagliati |
+| `404 Not Found` | Quello che cerchi non esiste |
 | `500 Internal Server Error` | Errore nel servizio: la causa è nel terminale dove gira |
 
 Per vedere la scheda salvata, apri Compass: database `catalog`, raccolta `items`.
@@ -69,7 +87,8 @@ Prova sempre anche una richiesta **sbagliata**, per esempio senza `name`: deve r
 | Sintomo | Causa e soluzione |
 |---|---|
 | `Could not send request` | Il servizio è spento, o la porta è sbagliata |
-| `404` | L'indirizzo non corrisponde a nessun `@RequestMapping` |
+| `404` con `Nessuna scheda con id` | L'indirizzo è giusto, ma quella scheda non c'è: controlla l'`id` |
+| `404` senza quella spiegazione | L'indirizzo è sbagliato: non corrisponde a nessun metodo del controller |
 | `405` | L'indirizzo esiste ma non accetta quel metodo: spesso è rimasto `GET` |
 | `415` | Il formato è rimasto `Text`: scegli `JSON` |
 | `400` con dati che sembrano giusti | Controlla virgole e virgolette del JSON, e che la categoria sia `COIN` o `MANGA`, in maiuscolo |
@@ -83,3 +102,7 @@ Issue 7, branch `7-create-item`. Catalogo avviato sul Mac e collegato al MongoDB
 - Scheda "2 euro" completa: salvata in `catalog`, raccolta `items`.
 - Scheda senza nome: rifiutata, nel database non è arrivato nulla.
 - Il motivo del rifiuto compariva solo nel terminale del servizio, non nella risposta: da qui la gestione degli errori.
+
+### 28 dicembre 2026: leggere una scheda
+
+Issue 11, branch `11-read-item`. Letta una scheda con il suo `id`: `200`. Con un `id` inventato: `404` con la spiegazione.
