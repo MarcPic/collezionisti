@@ -10,6 +10,7 @@ Servono a riprendere il lavoro dopo una pausa senza dover chiedere a nessuno.
 | [GitHub Actions](github-actions.md) | Test automatici a ogni pull request: quando partono e come leggere il risultato |
 | [Docker e Docker Compose](docker.md) | Immagini, container, volumi, avvio di MongoDB in locale, il Catalogo in un container |
 | [Postman](postman.md) | Inviare richieste alle API e leggere le risposte |
+| [OpenAPI](openapi.md) | Il manuale delle API, creato dal codice: a cosa serve e come leggerlo |
 | [Java](java.md) | Il Java moderno che usiamo nel progetto, con esempi ed esercizio |
 | [Maven](maven.md) | Struttura di un progetto Java, `pom.xml`, compilazione e test |
 | [Spring Boot, passo dopo passo](spring-boot.md) | Parti da qui: da un programma Java di poche righe a un servizio completo di database, errori e test |

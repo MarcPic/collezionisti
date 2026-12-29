@@ -1,6 +1,7 @@
 package it.collezionisti.catalog.item;
 
 import jakarta.validation.Valid;
+import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
@@ -43,7 +44,7 @@ class CatalogItemController {
 
     @GetMapping
     PagedModel<CatalogItemResponse> findAll(
-            @PageableDefault(size = 20, sort = {"name", "id"}) Pageable pageable) {
+            @ParameterObject @PageableDefault(size = 20, sort = {"name", "id"}) Pageable pageable) {
         Page<CatalogItem> items = service.findAll(pageable);
         Page<CatalogItemResponse> responses = items.map(item -> CatalogItemResponse.from(item));
         return new PagedModel<>(responses);
@@ -52,7 +53,7 @@ class CatalogItemController {
     @GetMapping("/search")
     PagedModel<CatalogItemResponse> findByName(
             @RequestParam String name,
-            @PageableDefault(size = 20, sort = {"name", "id"}) Pageable pageable) {
+            @ParameterObject @PageableDefault(size = 20, sort = {"name", "id"}) Pageable pageable) {
         Page<CatalogItem> items = service.findByName(name, pageable);
         Page<CatalogItemResponse> responses = items.map(item -> CatalogItemResponse.from(item));
         return new PagedModel<>(responses);
