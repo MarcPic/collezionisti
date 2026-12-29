@@ -211,7 +211,7 @@ Aggiorna questa sezione quando un passo è completato.
 - [x] Preparazione del Mac
 - [x] Primo commit e repository pubblico su GitHub
 - [x] MongoDB in Docker Compose
-- [ ] Servizio Catalogo con i test
+- [x] Servizio Catalogo con i test e il manuale delle API
 - [x] CI con GitHub Actions
 - [x] Catalogo in un container Docker
 - [ ] Subagent revisore del codice e revisore delle guide
