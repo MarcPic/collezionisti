@@ -10,9 +10,14 @@ Indice:
 
 ## 1. A cosa serve
 
-Un'API non ha pagine da guardare: riceve richieste HTTP e risponde con dati. Il browser, dalla barra degli indirizzi, sa fare solo richieste `GET`, cioè "leggi". Per creare una scheda serve una `POST` con dei dati dentro.
+**Il problema.** Il progetto è una piattaforma per collezionisti. Il **Catalogo** è il servizio che conserva le **schede**: ognuna descrive un pezzo, per esempio la moneta da 2 euro del 2015. Per ora esiste solo questa parte, che lavora dietro le quinte (il **backend**). Le pagine per l'utente (il **frontend**) arriveranno dopo. Come si prova un servizio senza pagine?
 
-**Postman** invia qualsiasi richiesta e mostra la risposta. Prende il posto del frontend finché non c'è, così il backend si prova da solo.
+**L'idea.** Il Catalogo ha un'**API**: un elenco di richieste che accetta, inviate in **HTTP**, lo stesso modo in cui il browser parla con i siti. **Postman** è un programma che invia queste richieste e mostra le risposte.
+
+    Postman  ── richiesta: metodo + indirizzo + dati ──>  Catalogo ──> database
+             <────── risposta: codice + dati ───────────
+
+Il browser non basta: dalla barra degli indirizzi sa fare solo richieste `GET`, cioè "leggi". Per creare una scheda serve una `POST`. Cosa sono i metodi e i codici è spiegato in [HTTP, REST e JSON](spring-boot-riferimento.md#2-http-rest-e-json).
 
 L'installazione è nella [preparazione del Mac](preparazione-mac.md#6-compass-e-postman). Con un account, Postman copia le richieste sul proprio cloud: non salvarci password o token reali.
 
@@ -43,6 +48,31 @@ Esempio: creare una scheda.
 }
 ```
 
+In basso compare `201 Created` con la scheda salvata. L'`id` lo assegna il database, quindi il tuo sarà diverso:
+
+```json
+{
+  "id": "6b338afff606e6cd0487d9f9",
+  "name": "2 euro",
+  "category": "COIN",
+  "year": 2015,
+  "originalValue": { "amount": 2, "currency": "euro" },
+  "coin": { "country": "Italia" },
+  "manga": null
+}
+```
+
+I campi che puoi mandare:
+
+| Campo | Obbligatorio | Regola |
+|---|---|---|
+| `name` | Sì | Non vuoto |
+| `category` | Sì | `COIN` (moneta) o `MANGA`, in maiuscolo |
+| `year` | No | Un numero intero |
+| `originalValue` | Sì | Il **valore originale**: quello scritto sulla moneta o il prezzo di copertina del manga, non quanto vale oggi. `amount` è maggiore di zero, `currency` non è vuota |
+| `coin` | Solo per le monete | `country` non è vuoto |
+| `manga` | Solo per i manga | `volume` è 0 o più, `publisher` non è vuoto |
+
 Ogni categoria vuole il proprio gruppo di dati, e solo quello. Una moneta ha `coin`, come qui sopra. Un manga ha `manga`:
 
 ```json
@@ -71,8 +101,8 @@ Le parti dell'indirizzo:
 | Parte | Significato |
 |---|---|
 | `localhost` | Questo Mac |
-| `8080` | La porta su cui ascolta Spring |
-| `/api/v1/items` | Il percorso scritto in `@RequestMapping` |
+| `8080` | La **porta**: il numero che indica quale programma del Mac riceve la richiesta, qui il Catalogo |
+| `/api/v1/items` | Il percorso: su cosa agire, cioè le schede |
 
 Scegliere **JSON** non cambia solo i colori: aggiunge l'intestazione `Content-Type: application/json`, che dice al servizio come leggere i dati.
 
@@ -102,7 +132,7 @@ Una `GET` all'indirizzo senza `id` restituisce le schede in ordine di nome, **un
 | `http://localhost:8080/api/v1/items?page=1` | La seconda pagina: si parte da 0 |
 | `http://localhost:8080/api/v1/items?page=0&size=5` | La prima pagina, da 5 schede |
 
-Ciò che sta dopo il `?` sono i **parametri**, separati da `&`. Postman li mostra anche nella scheda **Params**, dove si possono modificare o spegnere uno per uno.
+Ciò che sta dopo il `?` sono i **parametri**, separati da `&`. Postman li mostra anche nel riquadro **Params**, sotto l'indirizzo, dove si possono modificare o spegnere uno per uno.
 
 ```json
 {
@@ -124,7 +154,7 @@ Trova le schede che hanno quel testo **in qualsiasi punto** del nome, senza bada
 | Caso | Risposta |
 |---|---|
 | Nessuna scheda corrisponde | `200` con `content` vuoto: cercare e non trovare non è un errore |
-| Manca `name` | `400` |
+| Manca `name` | `400`, senza `detail`: questa risposta la scrive Spring, non il Catalogo |
 
 ### Modificare una scheda
 
@@ -142,7 +172,7 @@ La risposta è `200 OK` con la scheda aggiornata.
 
 Per non perdere nulla: leggi la scheda con una `GET`, copia la risposta nel Body, correggi ciò che serve. L'`id` nel Body viene ignorato: conta quello nell'indirizzo.
 
-Le schede create prima dei gruppi hanno `coin` e `manga` a `null`: si leggono, ma per modificarle devi aggiungere il gruppo giusto.
+Se trovi una scheda con `coin` e `manga` entrambi `null`, è stata creata quando questi dati non esistevano ancora. Si legge, ma per modificarla devi aggiungere il gruppo giusto.
 
 | Sbaglio | Risposta | La scheda salvata |
 |---|---|---|
@@ -157,6 +187,10 @@ Metodo **DELETE**, con l'`id` in fondo all'indirizzo e il **Body** vuoto:
 
 La risposta è `204 No Content`, e la parte in basso resta vuota: non è un errore, è "fatto, non c'è altro da mostrare". Rimandando la stessa richiesta ricevi `404`, perché la scheda non c'è più. **Non si può annullare.**
 
+### Salvare le richieste
+
+Per non riscrivere ogni volta indirizzo e JSON, premi `Cmd + S` su una richiesta: Postman chiede in quale **collection** metterla, cioè in quale cartella di richieste. Una sola, per esempio `Catalogo`, basta per tutte. Non è la collection di MongoDB, che contiene dati.
+
 ## 3. Leggere la risposta
 
 Guarda prima il numero, poi il testo.
@@ -166,11 +200,11 @@ Guarda prima il numero, poi il testo.
 | `200 OK` | Letto: la risposta contiene ciò che hai chiesto |
 | `201 Created` | Creato: la risposta contiene la scheda con il suo `id` |
 | `204 No Content` | Fatto, senza niente da mostrare: il corpo è vuoto |
-| `400 Bad Request` | I dati inviati sono sbagliati |
+| `400 Bad Request` | I dati inviati sono sbagliati: se c'è `detail`, dice cosa correggere |
 | `404 Not Found` | Quello che cerchi non esiste |
 | `500 Internal Server Error` | Errore nel servizio: la causa è nel terminale dove gira |
 
-Per vedere la scheda salvata, apri Compass: database `catalog`, raccolta `items`.
+Per vedere la scheda salvata usa **Compass**, il programma che mostra i dati di MongoDB, il nostro database. Collegati con l'indirizzo in [Uso quotidiano](docker.md#5-uso-quotidiano) della guida Docker, poi apri il database `catalog` e la raccolta (*collection*) `items`.
 
 Prova sempre anche una richiesta **sbagliata**, per esempio senza `name`: deve ricevere `400`, e nel database non deve arrivare nulla.
 
@@ -178,43 +212,23 @@ Prova sempre anche una richiesta **sbagliata**, per esempio senza `name`: deve r
 
 | Sintomo | Causa e soluzione |
 |---|---|
+| La richiesta resta ferma circa 30 secondi, poi `500` | MongoDB è spento: dalla cartella `collezionisti` lancia `docker compose up -d --wait` |
 | `Could not send request` | Il servizio è spento, o la porta è sbagliata |
-| `404` con `Nessuna scheda con id` | L'indirizzo è giusto, ma quella scheda non c'è: controlla l'`id` |
-| `404` senza quella spiegazione | L'indirizzo è sbagliato: non corrisponde a nessun metodo del controller |
-| `405` | L'indirizzo esiste ma non accetta quel metodo: spesso è rimasto `GET` |
+| `404` con `Nessuna scheda con id` | Guarda l'`id` nel messaggio. Se è quello che volevi, la scheda non c'è. Se è un'altra parola, come `serch` o `ID_COPIATO`, l'indirizzo è scritto male |
+| `404` senza quella spiegazione | L'indirizzo è sbagliato: confrontalo con quelli di questa guida |
+| `405` | L'indirizzo esiste ma non accetta quel metodo: con `PUT` e `DELETE` spesso manca l'`id` in fondo, con `POST` l'`id` è di troppo |
+| `200` con un elenco, invece di `201` | Il metodo è rimasto `GET`, quindi non hai creato niente: scegli `POST` |
 | `415` | Il formato è rimasto `Text`: scegli `JSON` |
-| `400` con dati che sembrano giusti | Controlla virgole e virgolette del JSON, e che la categoria sia `COIN` o `MANGA`, in maiuscolo |
+| `400` con `La richiesta non è leggibile` | Controlla virgole e virgolette, e che la categoria sia `COIN` o `MANGA` |
 
 ## 5. Diario del progetto
 
-### 28 dicembre 2026: la prima scheda
+### 28 dicembre 2026: tutte le operazioni del Catalogo
 
-Issue 7, branch `7-create-item`. Catalogo avviato sul Mac e collegato al MongoDB di Docker.
+Provate man mano che nascevano: creare, leggere, elencare, modificare, eliminare, cercare per nome, e i dati di monete e manga. Per ognuna, una richiesta giusta e una sbagliata. Le scelte e gli errori fatti sono nel [diario di Spring Boot](spring-boot-riferimento.md#10-diario-del-progetto).
 
-- Scheda "2 euro" completa: salvata in `catalog`, raccolta `items`.
-- Scheda senza nome: rifiutata, nel database non è arrivato nulla.
-- Il motivo del rifiuto compariva solo nel terminale del servizio, non nella risposta: da qui la gestione degli errori.
+All'inizio il motivo di un `400` compariva solo nel terminale del servizio, non nella risposta: da qui è nata la gestione degli errori.
 
-### 28 dicembre 2026: leggere una scheda
+### 29 dicembre 2026: guida riletta dal revisore
 
-Issue 11, branch `11-read-item`. Letta una scheda con il suo `id`: `200`. Con un `id` inventato: `404` con la spiegazione.
-
-### 28 dicembre 2026: l'elenco
-
-Issue 13, branch `13-list-items`. Provati l'elenco senza parametri, una pagina da una scheda sola e `size=100000`, ridotto a 100.
-
-### 28 dicembre 2026: modificare una scheda
-
-Issue 17, branch `17-update-item`: `PUT /api/v1/items/{id}`. Le prove con Postman sono quelle della sezione [Modificare una scheda](#modificare-una-scheda).
-
-### 28 dicembre 2026: eliminare una scheda
-
-Issue 19, branch `19-delete-item`: `DELETE /api/v1/items/{id}`. Con questa il Catalogo ha tutte le operazioni di base.
-
-### 28 dicembre 2026: cercare per nome
-
-Issue 23, branch `23-search-items`: `GET /api/v1/items/search?name=...`. Provata la ricerca di `euro`.
-
-### 28 dicembre 2026: i dati di monete e manga
-
-Issue 25, branch `25-category-details`: creati una moneta con il paese e un manga con volume ed editore, e provato un volume negativo.
+Il [revisore delle guide](../../.claude/agents/revisore-guide.md) ha trovato nove punti poco chiari, tutti corretti. Uno era sbagliato: il `405` non arriva quando il metodo resta `GET`.

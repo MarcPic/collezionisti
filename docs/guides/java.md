@@ -35,7 +35,9 @@ Eseguilo dal terminale, nella cartella in cui si trova:
 java Prova.java
 ```
 
-Gli esempi di questa guida si possono incollare tra le parentesi graffe di `main`, anche le classi e i record. Alcuni usano elementi definiti negli esempi precedenti: in quel caso incolla anche quelli. Per vedere un valore aggiungi `IO.println(nome);`.
+Stampa `Ciao`. Serve Java 25: controlla con `java -version`. `void main()` è la forma breve di `public static void main(String[] args)`, che trovi in `CatalogApplication`; `IO.println` fa lo stesso lavoro di `System.out.println`.
+
+Gli esempi di questa guida si possono incollare tra le parentesi graffe di `main`, anche le classi e i record. Alcuni usano elementi definiti negli esempi precedenti: in quel caso incolla anche quelli. Fanno eccezione quelli con `CatalogItem`: sono pezzi del Catalogo, da leggere e basta. Per vedere un valore aggiungi `IO.println(nome);`.
 
 Questa forma breve va bene per le prove. Nel progetto ogni file contiene una classe, un record, un enum o un'interfaccia, e il file ha lo stesso nome.
 
@@ -50,7 +52,9 @@ Per provare al volo una singola riga c'è anche `jshell`, che la esegue appena p
 | Lunghe gerarchie con `extends` | Classi piccole che ne usano altre |
 | Cicli `for` per ogni operazione | Stream, quando rendono il codice più chiaro |
 | `null` per dire "non trovato" | `Optional` |
-| `new` per collegare le classi tra loro | Lo fa Spring, tramite il costruttore |
+| `new` per collegare le classi tra loro | Lo fa Spring, tramite il [costruttore](#il-costruttore) |
+
+**Spring** è l'insieme di strumenti su cui è costruito il servizio: crea gli oggetti e li collega. Lo spiega la [guida passo dopo passo](spring-boot.md).
 
 ## 3. Tipi, null e uguaglianza
 
@@ -73,7 +77,13 @@ var country = "Italia";
 Integer unknownYear = null;
 ```
 
-Per un anno che può essere sconosciuto serve `Integer`.
+Per un anno che può essere sconosciuto serve `Integer`. Prima di usarlo in un confronto controlla che ci sia, altrimenti il programma si ferma con un errore:
+
+```java
+boolean modern = unknownYear != null && unknownYear > 1900;
+```
+
+`&&` si ferma al primo `false`, quindi con un anno assente il confronto non viene nemmeno eseguito.
 
 ### null
 
@@ -123,10 +133,58 @@ counter.increment();
 | Parola | Significato |
 |---|---|
 | `private` | Visibile solo nella classe |
-| (nessuna parola) | Visibile nello stesso package: la nostra scelta normale |
+| (nessuna parola) | Visibile nello stesso [package](#package-e-import), cioè nella stessa cartella di codice: la nostra scelta normale |
 | `public` | Visibile ovunque |
 | `final` | Non si può riassegnare |
 | `static` | Appartiene alla classe, non al singolo oggetto |
+
+Un metodo `static` si chiama quindi sul nome della classe, senza creare prima un oggetto. Nel Catalogo `CatalogItemResponse.from(item)` costruisce la risposta partendo da una scheda.
+
+### Il costruttore
+
+`Counter` parte sempre da zero. Se invece un oggetto ha bisogno di qualcosa per esistere, lo chiede nel **costruttore**: il blocco con lo stesso nome della classe, eseguito da `new`.
+
+```java
+class Shelf {
+
+    private final String name;
+
+    Shelf(String name) {
+        this.name = name;
+    }
+
+    String label() {
+        return "Scaffale " + name;
+    }
+}
+
+Shelf shelf = new Shelf("A");
+IO.println(shelf.label());
+```
+
+Stampa `Scaffale A`. Dentro il costruttore ci sono due `name`: `this.name` è il campo dell'oggetto, `name` da solo è il parametro appena ricevuto. `final` garantisce che il campo riceva un valore e non cambi più.
+
+`new Shelf()` senza il nome non si compila: è impossibile creare uno scaffale incompleto. Nel progetto le classi ricevono allo stesso modo gli oggetti di cui hanno bisogno, per esempio `CatalogItemService` riceve il repository, cioè l'oggetto che legge e scrive le schede nel database (non è il repository di Git).
+
+### Package e import
+
+Con decine di classi servono cartelle. In Java una cartella di codice si chiama **package**, e la prima riga di ogni file dice in quale si trova:
+
+```text
+src/main/java/it/collezionisti/catalog/item/CatalogItemService.java
+              └──────────┬────────────────┘
+        package it.collezionisti.catalog.item;
+```
+
+Le classi dello stesso package si vedono già. Per usarne una di un altro package serve un `import`, sotto la riga del package:
+
+```text
+import org.springframework.stereotype.Service;
+```
+
+In VS Code lo aggiungi con `Cmd + .` sul nome segnato in rosso. Se propone più classi con lo stesso nome, guarda il package: `Page` per esempio è quella di `org.springframework.data.domain`.
+
+I file eseguiti con `java Prova.java` in forma breve importano da soli le classi più comuni, come `List` e `Map`. Nel progetto vanno importate.
 
 ## 5. Record
 
@@ -143,6 +201,8 @@ boolean equalBooks = book.equals(new Book("Il nome della rosa", 1980));
 
 Con una riga ottieni costruttore, metodi di lettura, `equals`, `hashCode` e `toString`. `equalBooks` è `true`, perché i record si confrontano per contenuto.
 
+`toString` è il testo che vedi stampando l'oggetto, qui `Book[title=Il nome della rosa, year=1980]`. `hashCode` è un numero ricavato dal contenuto, che serve a raccolte come `Map` per trovare in fretta un oggetto: non lo chiami mai tu.
+
 Un record non si modifica. Per "cambiarlo" se ne crea uno nuovo:
 
 ```java
@@ -152,21 +212,23 @@ Book corrected = new Book(book.title(), 1981);
 Può contenere metodi, e un controllo eseguito a ogni creazione:
 
 ```java
-record Page(int number) {
+record PageNumber(int number) {
 
-    Page {
+    PageNumber {
         if (number < 1) {
             throw new IllegalArgumentException("Page number must be positive");
         }
     }
 
-    Page next() {
-        return new Page(number + 1);
+    PageNumber next() {
+        return new PageNumber(number + 1);
     }
 }
 
-Page second = new Page(1).next();
+PageNumber second = new PageNumber(1).next();
 ```
+
+Il blocco `PageNumber { ... }` senza parentesi tonde è il **costruttore compatto**: contiene solo il controllo, perché ad assegnare i campi pensa già il record. Con `new PageNumber(0)` l'oggetto non nasce e il programma riceve l'errore.
 
 ## 6. Enum
 
@@ -190,7 +252,7 @@ String label = switch (status) {
 };
 ```
 
-Se aggiungi un valore all'enum e dimentichi un caso qui, il compilatore ti avvisa.
+Se aggiungi un valore all'enum e dimentichi un caso qui, il programma non si compila: `the switch expression does not cover all possible input values`.
 
 ## 7. Interfacce
 
@@ -213,9 +275,9 @@ Greeter greeter = new ItalianGreeter();
 String message = greeter.greet("Anna");
 ```
 
-`@Override` chiede al compilatore di verificare che il metodo esista davvero nell'interfaccia.
+I metodi di un'interfaccia sono sempre `public`, anche se non è scritto: per questo in `ItalianGreeter` la parola serve. `@Override` chiede al compilatore di verificare che il metodo esista davvero nell'interfaccia.
 
-Nel progetto le useremo soprattutto per i repository, dove l'implementazione la scrive Spring. Per una classe normale con una sola implementazione l'interfaccia è un file in più senza vantaggi.
+Nel progetto le usiamo per i **repository**, le interfacce con cui si leggono e scrivono i dati: noi dichiariamo i metodi, la classe che li realizza la crea Spring. Per una classe normale con una sola implementazione l'interfaccia è un file in più senza vantaggi.
 
 ### "È un" oppure "ha un"
 
@@ -242,15 +304,29 @@ record CoinDetails(String country) { }
 record Item(String name, CoinDetails coin) { }
 
 Piece piece = new Coin("2 euro", "Italia");
-Item item = new Item("2 euro", new CoinDetails("Italia"));
+Item twoEuro = new Item("2 euro", new CoinDetails("Italia"));
 
 IO.println(piece.name());
-IO.println(item.coin().country());
+IO.println(twoEuro.coin().country());
 ```
 
-Stampa `2 euro` e `Italia`. Se aggiungi `piece.country()` non si compila: `Piece` promette solo `name()`, e per arrivare al paese devi prima controllare che il pezzo sia una `Coin`.
+Stampa `2 euro` e `Italia`. Se aggiungi `piece.country()` non si compila: `Piece` promette solo `name()`, e per arrivare al paese devi prima controllare che il pezzo sia una `Coin`:
 
-L'ereditarietà conviene quando i figli **si comportano** in modo diverso; la composizione quando cambiano solo i **dati**.
+```java
+if (piece instanceof Coin coin) {
+    IO.println(coin.country());
+}
+```
+
+Se `piece` è una `Coin`, dentro le graffe lo trovi con il nome `coin` e tutti i suoi metodi.
+
+L'ereditarietà conviene quando i figli **si comportano** in modo diverso; la composizione quando cambiano solo i **dati**. Per questo la scheda del Catalogo usa la composizione: i motivi sono nella [decisione 002](../decisions/002-campi-specifici-per-categoria.md).
+
+### Annotazioni
+
+Le parole che iniziano con `@`, come `@Override`, sono **annotazioni**: etichette attaccate al codice. Sono come "fragile" su un pacco: la scritta non protegge niente da sola, ma chi trasporta il pacco la legge e si comporta di conseguenza.
+
+A leggere `@Override` è il compilatore; `@Service` e `@GetMapping` le legge Spring all'avvio. Le vedi al lavoro dal [passo 3 della guida Spring](spring-boot.md#passo-3-chi-collega-i-pezzi).
 
 ## 8. Liste, mappe e stream
 
@@ -263,12 +339,16 @@ String first = titles.get(0);
 Integer duneYear = years.get("Dune");
 ```
 
-`List.of` e `Map.of` creano raccolte **non modificabili**. Per aggiungere elementi serve `ArrayList`:
+Il tipo tra `< >` dice cosa c'è dentro: `List<String>` è una lista di testi, `Map<String, Integer>` associa a ogni testo un numero. Si chiamano **generics**: `titles.add(42)` non si compila, perché 42 non è un testo. Dentro `< >` vanno solo oggetti, quindi `Integer` e non `int`.
+
+`List.of` e `Map.of` creano raccolte **non modificabili**: `titles.add("Ulisse")` si compila, ma quando viene eseguito dà `UnsupportedOperationException`. Per aggiungere elementi serve `ArrayList`:
 
 ```java
 List<String> wishlist = new ArrayList<>();
 wishlist.add("Dune");
 ```
+
+Le `<>` vuote a destra significano "lo stesso tipo scritto a sinistra".
 
 Uno **stream** descrive una serie di trasformazioni:
 
@@ -288,11 +368,22 @@ Si legge: prendi i libri, tieni quelli dopo il 1900, di ognuno prendi il titolo,
 
 `item -> item.title()` è una **lambda**, una funzione senza nome: a sinistra il parametro, a destra il risultato. Si può abbreviare in `Book::title`, che significa la stessa cosa.
 
+Per ordinare e unire i testi in uno solo:
+
+```java
+String allTitles = library.stream()
+        .map(Book::title)
+        .sorted()
+        .collect(Collectors.joining(", "));
+```
+
+`allTitles` vale `Dune, Emma, Ulisse`. Il Catalogo unisce così i messaggi quando una richiesta ha più campi sbagliati.
+
 Se uno stream diventa difficile da leggere, un ciclo `for` va benissimo:
 
 ```java
 for (Book item : library) {
-    System.out.println(item.title());
+    IO.println(item.title());
 }
 ```
 
@@ -353,6 +444,8 @@ CatalogItem findById(String id) {
 
 ## 10. Eccezioni
 
+Un metodo che non può fare il suo lavoro, perché il libro non esiste o il valore è sbagliato, **lancia un'eccezione**: si interrompe subito, e con lui chi l'ha chiamato, finché qualcuno la intercetta. Se non lo fa nessuno, il programma si ferma e la stampa ([come si legge](spring-boot.md#il-metodo-in-tre-mosse)).
+
 ```java
 class BookNotFoundException extends RuntimeException {
 
@@ -369,17 +462,28 @@ try {
 }
 ```
 
-`missing` è la scatola vuota della sezione 9, quindi `description` vale `Book not found: Moby Dick`. `orElseThrow` lancia l'errore, `try` e `catch` lo intercettano; per lanciarlo direttamente si scrive `throw new ...`. `super(...)` passa il messaggio alla classe da cui si eredita.
+Per eseguirlo incolla prima, nell'ordine, `Book` (sezione 5), `library` (sezione 8) e `missing` (sezione 9). `missing` è una scatola vuota, quindi `description` vale `Book not found: Moby Dick`. `orElseThrow` lancia l'errore, `try` e `catch` lo intercettano; per lanciarlo direttamente si scrive `throw new ...`. `super(...)` passa il messaggio alla classe da cui si eredita.
 
 Java distingue due famiglie:
 
-- quelle che estendono `RuntimeException`: il compilatore non obbliga a gestirle. Sono quelle che scriveremo noi;
+- quelle che estendono `RuntimeException`: il compilatore non obbliga a gestirle. Sono quelle che scriviamo noi;
 - le altre, come `IOException`: chi chiama deve gestirle o dichiararle con `throws`.
 
 Regole pratiche:
 
-- nel progetto gli errori si gestiscono in un punto solo, `@RestControllerAdvice`: raramente serve `try`;
+- nel Catalogo gli errori si trasformano in risposte in un punto solo, `CatalogItemExceptionHandler`: raramente serve `try`;
 - mai un `catch` vuoto, perché nasconde il problema.
+
+### Errori comuni
+
+| Messaggio | Causa | Cosa fare |
+|---|---|---|
+| `NullPointerException: Cannot invoke "String.length()" because "title" is null` | Hai usato un valore assente | Il messaggio dice quale (`"<local1>"` se esegui con `java Prova.java`) e in che riga: controlla da dove arriva |
+| `UnsupportedOperationException` | Hai modificato una lista creata con `List.of` o `toList()` | Usa `new ArrayList<>()` |
+| `cannot find symbol` | Nome scritto male o `import` mancante | Guarda il nome sotto la freccia `^`, poi `Cmd + .` |
+| `incompatible types: String cannot be converted to int` | Il valore non è del tipo promesso | Confronta il tipo a sinistra con quello a destra |
+
+I primi due compaiono mentre il programma gira, gli altri due quando si compila.
 
 ## 11. Denaro: BigDecimal
 
@@ -442,6 +546,8 @@ void main() {
 
 Suggerimenti: per il punto 2 un ciclo `for` va benissimo e l'anno può essere `null`; per il punto 3 guarda la sezione 5 e il metodo `isBlank()`.
 
+Deve stampare `Dune`, `Emma` e `Il più vecchio: Emma`. Se poi metti `""` al posto di `"Dune"` deve fermarsi con `IllegalArgumentException: Title is required` (o il messaggio che hai scelto).
+
 <details>
 <summary>Una soluzione possibile</summary>
 
@@ -487,4 +593,4 @@ void main() {
 
 ### 28 dicembre 2026: prima modifica
 
-Nel servizio Catalogo abbiamo cambiato una sola riga di Java, la versione di MongoDB usata nei test. I dettagli sono nella [guida Spring Boot](spring-boot-riferimento.md#13-diario-del-progetto).
+Nel servizio Catalogo abbiamo cambiato una sola riga di Java, la versione di MongoDB usata nei test. I dettagli sono nella [guida Spring Boot](spring-boot-riferimento.md#10-diario-del-progetto).

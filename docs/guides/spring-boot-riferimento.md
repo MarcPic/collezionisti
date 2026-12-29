@@ -1,24 +1,21 @@
 # Spring Boot: guida di riferimento
 
-Da consultare quando serve, non da leggere tutta di seguito. **Se non conosci Spring parti da [Spring Boot, passo dopo passo](spring-boot.md).**
+Da consultare quando serve, non da leggere tutta di seguito: raccoglie com'è fatto il nostro Catalogo, come si avvia, gli errori frequenti e la mappa delle annotazioni.
 
-L'esempio è una piccola API di **libri**, più completa di quella della guida passo passo.
+**Se non conosci Spring parti da [Spring Boot, passo dopo passo](spring-boot.md)**, che spiega i concetti uno alla volta.
 
 Indice:
 
 1. [L'idea generale](#1-lidea-generale)
-2. [Il Java che serve](#2-il-java-che-serve)
-3. [HTTP, REST e JSON](#3-http-rest-e-json)
-4. [Il cuore di Spring: bean e iniezione delle dipendenze](#4-il-cuore-di-spring-bean-e-iniezione-delle-dipendenze)
-5. [I file generati, uno per uno](#5-i-file-generati-uno-per-uno)
-6. [Il viaggio di una richiesta](#6-il-viaggio-di-una-richiesta)
-7. [Esempio completo: un'API di libri](#7-esempio-completo-unapi-di-libri)
-8. [La configurazione](#8-la-configurazione)
-9. [I test](#9-i-test)
-10. [Leggere gli errori](#10-leggere-gli-errori)
-11. [Tabella delle annotazioni](#11-tabella-delle-annotazioni)
-12. [Verifica se hai capito](#12-verifica-se-hai-capito)
-13. [Diario del progetto](#13-diario-del-progetto)
+2. [HTTP, REST e JSON](#2-http-rest-e-json)
+3. [I file del Catalogo](#3-i-file-del-catalogo)
+4. [Il viaggio di una richiesta](#4-il-viaggio-di-una-richiesta)
+5. [I controlli sui dati](#5-i-controlli-sui-dati)
+6. [La configurazione](#6-la-configurazione)
+7. [I test](#7-i-test)
+8. [Leggere gli errori](#8-leggere-gli-errori)
+9. [La mappa di Spring](#9-la-mappa-di-spring)
+10. [Diario del progetto](#10-diario-del-progetto)
 
 ## 1. L'idea generale
 
@@ -38,74 +35,7 @@ Solo il punto 4 è davvero **tuo**. Gli altri sono uguali in quasi tutti i progr
 
 Un framework è diverso da una libreria: una libreria la chiami tu, mentre un framework **chiama lui il tuo codice** al momento giusto. Per questo vedrai metodi che nessuno sembra chiamare: li chiama Spring.
 
-## 2. Il Java che serve
-
-È un riassunto: la spiegazione completa è nella [guida Java](java.md).
-
-### Package
-
-Una cartella che raggruppa classi collegate. `it.collezionisti.catalog` corrisponde a `it/collezionisti/catalog`. `import` permette di usare classi di altri package.
-
-### Classi, campi e costruttori
-
-```java
-class Greeter {
-
-    private final String greeting;
-
-    Greeter(String greeting) {
-        this.greeting = greeting;
-    }
-
-    String greet(String name) {
-        return greeting + ", " + name;
-    }
-}
-```
-
-- `greeting` è un **campo**: un dato che l'oggetto conserva.
-- `Greeter(String greeting)` è il **costruttore**: viene eseguito quando scrivi `new Greeter("Ciao")`.
-- `private` significa visibile solo nella classe; `final` che non cambia più dopo la costruzione.
-- Senza `public` o `private`, classe e metodi sono visibili solo nello stesso package. È una buona scelta predefinita: mostra solo ciò che serve.
-
-### Record
-
-Una classe che contiene solo dati e non cambia dopo la creazione:
-
-```java
-record Point(int x, int y) {
-}
-```
-
-Java genera da solo costruttore, metodi di lettura e confronto. I valori si leggono con `point.x()`, non con `getX()`.
-
-### Interfacce
-
-Un elenco di operazioni, senza dire come sono realizzate. Chi la usa sa **cosa** può chiedere e non si preoccupa del **come**.
-
-### Generics
-
-`List<Book>` si legge "lista di libri". Il tipo tra `< >` dice al compilatore cosa c'è dentro, così gli errori emergono prima di eseguire il programma.
-
-### Optional
-
-`Optional<Book>` è una scatola che può contenere un libro oppure essere vuota. Obbliga a gestire il caso "non trovato":
-
-```java
-repository.findById(id).orElseThrow(() -> new BookNotFoundException(id));
-```
-
-Se c'è il libro lo restituisce, altrimenti lancia l'errore. `() -> ...` è una **lambda**: una piccola funzione, eseguita solo se serve.
-
-### Eccezioni
-
-Un'eccezione interrompe il lavoro e segnala un problema. `throw` la lancia; risale da un metodo all'altro finché qualcuno la gestisce.
-
-### Annotazioni
-
-Le parole con `@`, come `@Service`. Sono **etichette**: da sole non fanno nulla, ma Spring le legge e si comporta di conseguenza. È come scrivere "fragile" su un pacco: la scritta non lo protegge, ma il corriere sa come trattarlo.
-
-## 3. HTTP, REST e JSON
+## 2. HTTP, REST e JSON
 
 **HTTP** è il modo in cui browser e server si parlano. Una richiesta contiene:
 
@@ -146,67 +76,33 @@ Quelli che iniziano con 4 sono errori di chi chiede, quelli con 5 di chi rispond
 { "title": "Il nome della rosa", "year": 1980 }
 ```
 
-## 4. Il cuore di Spring: bean e iniezione delle dipendenze
+## 3. I file del Catalogo
 
-È il concetto più importante della guida.
+Tutto sta in `services/catalog`. Per `pom.xml` e `mvnw` vedi la [guida Maven](maven.md), per il `Dockerfile` la [guida Docker](docker.md).
 
-Un controller ha bisogno di un service, che ha bisogno di un repository. Senza Spring dovresti costruire tutto a mano, nell'ordine giusto:
+    src/main/java/it/collezionisti/catalog/
+        CatalogApplication.java               l'avvio
+        item/                                 tutto ciò che riguarda le schede
+            CatalogItemController.java        HTTP: indirizzi e risposte
+            CatalogItemService.java           le regole
+            CatalogItemRepository.java        l'accesso a MongoDB
+            CatalogItem.java                  la scheda salvata
+            CatalogItemRequest.java           ciò che arriva, con i controlli
+            CatalogItemResponse.java          ciò che rispondiamo
+            Category.java                     moneta o manga
+            OriginalValue.java                importo e valuta
+            CoinDetails.java                  i dati delle monete
+            MangaDetails.java                 i dati dei manga
+            CatalogItemNotFoundException.java   errore: la scheda non c'è
+            InvalidCatalogItemException.java    errore: dati in contrasto tra loro
+            CatalogItemExceptionHandler.java    trasforma gli errori in risposte
+    src/main/resources/
+        application.yaml                      la configurazione
+    src/test/java/it/collezionisti/catalog/   i test
 
-```java
-BookRepository repository = new MongoBookRepository(connection);
-BookService service = new BookService(repository);
-BookController controller = new BookController(service);
-```
-
-Con decine di classi diventa ingestibile. Con Spring ogni classe **dichiara cosa le serve** nel costruttore:
-
-```java
-@Service
-class BookService {
-
-    private final BookRepository repository;
-
-    BookService(BookRepository repository) {
-        this.repository = repository;
-    }
-}
-```
-
-All'avvio Spring:
-
-1. cerca le classi con etichette come `@Service` e `@RestController`;
-2. guarda cosa chiedono i costruttori;
-3. le crea nell'ordine giusto, passando a ognuna ciò che le serve.
-
-Il vocabolario:
-
-- **Bean**: un oggetto creato e conservato da Spring. Di norma ne esiste uno solo per tipo, usato da tutti.
-- **Contesto** (application context): il contenitore di tutti i bean.
-- **Iniezione delle dipendenze**: ricevere dall'esterno ciò che serve, invece di costruirlo con `new`.
-
-Paragone: un cuoco non coltiva i pomodori. Dichiara gli ingredienti, e la cucina glieli fa trovare pronti.
-
-**Il vantaggio concreto** si vede nei test: puoi passare a `BookService` un repository finto e provare le regole senza database.
-
-**Cosa non deve essere un bean:** i dati. `Book` è un record normale e si crea con `new`, perché ne esistono tanti e diversi.
-
-**Attenzione:** un bean è condiviso da tutte le richieste contemporanee. Non salvarci dati di un singolo utente: finirebbero mescolati. Nei campi solo dipendenze `final`.
-
-## 5. I file generati, uno per uno
-
-Sono quelli in `services/catalog`. Per `pom.xml` e `mvnw` vedi la [guida Maven](maven.md).
+I file sono raggruppati per **funzionalità**, non in cartelle `controllers`, `services`, `repositories`: per capire le schede si apre una cartella sola.
 
 ### `CatalogApplication.java`
-
-```java
-@SpringBootApplication
-public class CatalogApplication {
-
-    public static void main(String[] args) {
-        SpringApplication.run(CatalogApplication.class, args);
-    }
-}
-```
 
 `main` è il punto da cui parte ogni programma Java. `SpringApplication.run` avvia Spring, crea i bean e accende il server.
 
@@ -214,7 +110,7 @@ public class CatalogApplication {
 
 ### `application.yaml`
 
-La configurazione. In YAML i livelli si indicano con i rientri, fatti con spazi e mai con tabulazioni:
+È scritto in YAML, dove i livelli si indicano con i rientri, fatti con spazi e mai con tabulazioni:
 
 ```yaml
 spring:
@@ -222,136 +118,40 @@ spring:
     name: catalog
 ```
 
-Equivale alla proprietà `spring.application.name=catalog`.
+Equivale alla proprietà `spring.application.name=catalog`. Il contenuto completo è nella [sezione 6](#6-la-configurazione).
 
-### `CatalogApplicationTests.java`
+### I file che servono ai test
 
-Contiene un test vuoto, `contextLoads`. Sembra inutile, ma avvia l'intera applicazione: se manca un bean o la configurazione è sbagliata, fallisce.
+- **`TestcontainersConfiguration`** avvia un MongoDB temporaneo in Docker. `@TestConfiguration` indica una configurazione usata solo dai test: chi la vuole scrive `@Import(TestcontainersConfiguration.class)`. `@ServiceConnection` dice a Spring Boot di collegarsi a quel container, senza scrivere indirizzi a mano.
+- **`CatalogApplicationTests`** contiene un test vuoto, `contextLoads`. Sembra inutile, ma avvia l'intera applicazione: se manca un bean o la configurazione è sbagliata, fallisce.
+- **`TestCatalogApplication`** è un avvio alternativo, con il MongoDB temporaneo: `./mvnw spring-boot:test-run`, da `services/catalog`. I dati spariscono alla chiusura.
 
-### `TestcontainersConfiguration.java`
-
-Avvia un MongoDB temporaneo in Docker per i test. `@Bean` indica un metodo che costruisce un bean, utile quando la classe non è nostra. `@ServiceConnection` dice a Spring Boot di collegarsi a quel container, senza scrivere indirizzi a mano.
-
-### `TestCatalogApplication.java`
-
-Un avvio alternativo per provare il servizio con il MongoDB temporaneo: `./mvnw spring-boot:test-run`. I dati spariscono alla chiusura.
-
-## 6. Il viaggio di una richiesta
+## 4. Il viaggio di una richiesta
 
     Postman
-       | POST /api/v1/books   { "title": "...", "year": 1980 }
+       | POST /api/v1/items   { "name": "2 euro", ... }
        v
-    Server web (Tomcat)       riceve la richiesta
+    Server web (Tomcat)         riceve la richiesta
        v
-    Spring MVC                trova il metodo giusto, JSON -> CreateBookRequest, controlla i dati
+    Spring MVC                  trova il metodo giusto, JSON -> CatalogItemRequest, controlla i campi
        v
-    BookController            HTTP: cosa è arrivato, cosa rispondo
+    CatalogItemController       HTTP: cosa è arrivato, cosa rispondo
        v
-    BookService               regole dell'applicazione
+    CatalogItemService          regole dell'applicazione
        v
-    BookRepository            lettura e scrittura
+    CatalogItemRepository       lettura e scrittura
        v
     MongoDB
 
-La risposta fa il percorso inverso. Ogni livello conosce **solo quello subito sotto**:
+La risposta fa il percorso inverso. Ogni livello conosce **solo quello subito sotto**: di cosa si occupa ognuno è nel [passo 2](spring-boot.md#passo-2-dividere-i-compiti), perché ci sono tre oggetti per la stessa scheda nel [passo 11](spring-boot.md#passo-11-controllare-ciò-che-arriva).
 
-| Livello | Si occupa di | Non deve |
-|---|---|---|
-| Controller | HTTP: percorsi, codici, conversioni | Contenere regole |
-| Service | Regole | Sapere che esiste HTTP |
-| Repository | Dati | Contenere regole |
+**Le risposte di errore** scritte da noi hanno il formato `ProblemDetail` (`detail`, `status`, `title`). Quelle che Spring produce da solo, per esempio il `405` di un metodo che non esiste, hanno invece `timestamp`, `status`, `error` e `path`.
 
-Così, se cambia il database, il controller non se ne accorge. E sai sempre dove cercare un errore.
+## 5. I controlli sui dati
 
-## 7. Esempio completo: un'API di libri
+Le regole più usate sono nella tabella del [passo 11](spring-boot.md#passo-11-controllare-ciò-che-arriva). Nel Catalogo ci sono due casi in più.
 
-Tutti i file stanno nel package `it.esempio.library.book`: sono raggruppati per **funzionalità**, non in cartelle `controllers`, `services`, `repositories`. Per capire i libri apri una cartella sola.
-
-    it/esempio/library/
-        LibraryApplication.java
-        LibraryProperties.java
-        book/
-            Book.java                  il documento salvato
-            BookRepository.java        l'accesso ai dati
-            CreateBookRequest.java     ciò che riceviamo
-            BookResponse.java          ciò che rispondiamo
-            BookService.java           le regole
-            BookController.java        le API
-            BookNotFoundException.java un errore nostro
-            BookExceptionHandler.java  da errore Java a risposta HTTP
-
-Nei riquadri mancano le righe `package` e `import`: in VS Code `import` si aggiunge da solo mentre scrivi, oppure con `Shift + Option + O`.
-
-### 7.1 Il documento
-
-```java
-@Document("books")
-record Book(@Id String id, String title, Integer year) {
-}
-```
-
-- `@Document("books")`: si salva nella collection `books`. Senza nome, Spring ne ricaverebbe uno dalla classe.
-- `@Id`: il campo identificatore. Se è `null` al salvataggio, lo genera MongoDB.
-- `Integer` e non `int` per `year`, perché `Integer` può essere `null`, cioè sconosciuto. Un `int` varrebbe 0, che sembra un anno vero.
-
-### 7.2 Il repository
-
-```java
-interface BookRepository extends MongoRepository<Book, String> {
-
-    List<Book> findByYear(Integer year);
-}
-```
-
-È un'interfaccia e **non scriviamo l'implementazione**: la crea Spring Data all'avvio. `MongoRepository<Book, String>` si legge "archivio di `Book` con identificatore `String`" e offre già:
-
-| Metodo | Cosa fa |
-|---|---|
-| `save(book)` | Crea o sostituisce |
-| `findById(id)` | Cerca per identificatore, restituisce un `Optional` |
-| `findAll()` | Restituisce tutto: rischioso se i dati sono tanti |
-| `deleteById(id)` | Elimina |
-| `count()` | Conta |
-
-`findByYear` è un **metodo derivato**: Spring Data legge il nome e costruisce la ricerca. Se sbagli il nome del campo, l'applicazione non parte.
-
-### 7.3 Ciò che entra e ciò che esce
-
-```java
-record CreateBookRequest(@NotBlank String title, @Positive Integer year) {
-}
-```
-
-```java
-record BookResponse(String id, String title, Integer year) {
-
-    static BookResponse from(Book book) {
-        return new BookResponse(book.id(), book.title(), book.year());
-    }
-}
-```
-
-Oggetti così si chiamano **DTO** (Data Transfer Object): servono solo a trasportare dati. Perché non usare `Book` ovunque?
-
-- In ingresso, un utente potrebbe inviare campi che non deve decidere, come `id`.
-- In uscita, un campo interno aggiunto domani a `Book` finirebbe pubblico senza accorgersene.
-- Puoi cambiare il database senza rompere chi usa l'API.
-
-Le regole di validazione più usate:
-
-| Annotazione | Regola |
-|---|---|
-| `@NotNull` | Deve esserci |
-| `@NotBlank` | Testo presente e non fatto solo di spazi |
-| `@Size(max = 100)` | Lunghezza massima |
-| `@Positive` | Maggiore di zero |
-| `@PositiveOrZero` | Zero o maggiore |
-| `@Min(1)`, `@Max(10)` | Limiti numerici |
-| `@Valid` | Controlla anche l'oggetto contenuto |
-
-`@Positive` da sola **accetta `null`**: controlla il valore solo se c'è. Per questo l'anno è facoltativo. Per renderlo obbligatorio servirebbe anche `@NotNull`.
-
-**Un oggetto dentro la richiesta** viene controllato solo se il suo campo ha `@Valid`. Se lo dimentichi il programma si compila, ma le regole al suo interno non valgono. Nel Catalogo:
+**Un oggetto dentro la richiesta** viene controllato solo se il suo campo ha `@Valid`. Se lo dimentichi il programma si compila, ma le regole al suo interno non valgono:
 
 ```java
 record CatalogItemRequest(
@@ -368,150 +168,31 @@ Qui `@NotNull` manca apposta: un manga non ha `coin`. Se il campo è `null`, `@V
     richiesta → @Valid: ogni campo → service: i campi tra loro → database
                   se no, 400            se no, 400
 
-**Scrivi sempre `message`.** Senza, chi chiama riceve un testo generico come `must not be blank`, che non dice quale campo è sbagliato.
+## 6. La configurazione
 
-### 7.4 Il service
-
-```java
-@Service
-class BookService {
-
-    private final BookRepository repository;
-
-    BookService(BookRepository repository) {
-        this.repository = repository;
-    }
-
-    Book create(CreateBookRequest request) {
-        Book book = new Book(null, request.title().strip(), request.year());
-        return repository.save(book);
-    }
-
-    Book findById(String id) {
-        return repository.findById(id)
-                .orElseThrow(() -> new BookNotFoundException(id));
-    }
-}
-```
-
-- `create` applica una regola, cioè toglie gli spazi attorno al titolo, e salva. Passa `null` come `id` perché lo genera MongoDB.
-- `save` restituisce il libro **con l'id assegnato**: va usato quello, non l'oggetto di partenza.
-- `findById` trasforma "non trovato" in un errore con un nome chiaro.
-- Non compare nulla di HTTP: niente codici 404 qui.
-
-### 7.5 Il controller
-
-```java
-@RestController
-@RequestMapping("/api/v1/books")
-class BookController {
-
-    private final BookService service;
-
-    BookController(BookService service) {
-        this.service = service;
-    }
-
-    @PostMapping
-    ResponseEntity<BookResponse> create(@Valid @RequestBody CreateBookRequest request) {
-        Book book = service.create(request);
-        URI location = URI.create("/api/v1/books/" + book.id());
-        return ResponseEntity.created(location).body(BookResponse.from(book));
-    }
-
-    @GetMapping("/{id}")
-    BookResponse findById(@PathVariable String id) {
-        return BookResponse.from(service.findById(id));
-    }
-}
-```
-
-- `@RestController`: risponde a richieste HTTP, e ciò che i metodi restituiscono diventa JSON.
-- `@RequestMapping`: inizio comune dei percorsi.
-- `@PostMapping`, `@GetMapping("/{id}")`: metodo HTTP e resto del percorso.
-- `@RequestBody`: trasforma il JSON in `CreateBookRequest`.
-- `@Valid`: controlla le regole. **Senza, `@NotBlank` non ha effetto.** Se i dati sono sbagliati, il metodo non viene nemmeno eseguito.
-- `@PathVariable`: prende `42` da `/api/v1/books/42`.
-- `ResponseEntity` serve per decidere codice e intestazioni. `created` risponde `201` e aggiunge `Location`, l'indirizzo del nuovo libro. Quando basta un `200`, si restituisce direttamente l'oggetto.
-
-### 7.6 Gli errori
-
-```java
-class BookNotFoundException extends RuntimeException {
-
-    BookNotFoundException(String id) {
-        super("Book not found: " + id);
-    }
-}
-```
-
-```java
-@RestControllerAdvice
-class BookExceptionHandler {
-
-    @ExceptionHandler
-    ProblemDetail handle(BookNotFoundException exception) {
-        return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, exception.getMessage());
-    }
-}
-```
-
-`@RestControllerAdvice` intercetta gli errori dei controller, ed `@ExceptionHandler` dice quale gestisce, in base al parametro. È l'unico punto che traduce "libro non trovato" in `404`.
-
-`ProblemDetail` è il formato standard degli errori (RFC 9457). Con `spring.mvc.problemdetails.enabled: true` anche gli errori di Spring lo usano.
-
-### 7.7 Provarlo
-
-Risposte reali dell'esempio. In `curl`, `-i` mostra anche le intestazioni, `-H` ne aggiunge una e `-d` indica il corpo, che rende la richiesta un `POST`.
-
-```bash
-curl -i http://localhost:8080/api/v1/books \
-  -H 'Content-Type: application/json' \
-  -d '{"title":"Il nome della rosa","year":1980}'
-```
-
-    HTTP/1.1 201
-    Location: /api/v1/books/6b321e036c4a87f7ed995bec
-    Content-Type: application/json
-
-    {"id":"6b321e036c4a87f7ed995bec","title":"Il nome della rosa","year":1980}
-
-| Richiesta | Risposta |
-|---|---|
-| Senza titolo | `{"detail":"Invalid request content.","status":400,"title":"Bad Request"}` |
-| `GET` di un libro che non esiste | `{"detail":"Book not found: 42","status":404,"title":"Not Found"}` |
-| `DELETE`, che non abbiamo scritto | `{"detail":"Method 'DELETE' is not supported.","status":405,"title":"Method Not Allowed"}` |
-
-Nel primo caso la risposta non dice **quale** campo è sbagliato: è il comportamento predefinito, migliorabile in `@RestControllerAdvice`.
-
-In MongoDB il documento contiene anche `_class`, aggiunto da Spring Data per ricordare la classe Java:
-
-```json
-{ "_id": "6b321e036c4a87f7ed995bec", "title": "Il nome della rosa", "year": 1980, "_class": "it.esempio.library.book.Book" }
-```
-
-## 8. La configurazione
+L'`application.yaml` del Catalogo:
 
 ```yaml
 spring:
   application:
-    name: library
+    name: catalog
   mongodb:
-    uri: ${MONGODB_URI}
-  mvc:
-    problemdetails:
-      enabled: true
-
-library:
-  max-loan-days: ${MAX_LOAN_DAYS:30}
+    uri: ${CATALOG_MONGODB_URI}
+  data:
+    web:
+      pageable:
+        max-page-size: 100
 ```
 
-- `${MONGODB_URI}`: obbligatoria, viene da una variabile d'ambiente.
-- `${MAX_LOAN_DAYS:30}`: facoltativa, dopo i due punti c'è il valore predefinito.
+- `name`: il nome del servizio, che compare nei log.
+- `uri`: l'indirizzo di MongoDB. `${CATALOG_MONGODB_URI}` lo prende da una variabile d'ambiente, perché cambia da un computer all'altro e contiene una password.
+- `max-page-size`: quante schede al massimo in una pagina ([passo 22](spring-boot-parte-3.md#passo-22-diecimila-libri)).
 
-Il codice non cambia tra il tuo Mac e un server: cambiano solo le variabili.
+`${CATALOG_MONGODB_URI}` è obbligatoria. Con i due punti si dà un valore predefinito, e la variabile diventa facoltativa: `${NOME:valore}`.
 
 Per ogni proprietà esiste anche una variabile con lo stesso nome in maiuscolo, con `_` al posto dei punti e senza trattini. `SERVER_PORT=9090` cambia la porta, che di norma è 8080. Le variabili d'ambiente **vincono** su `application.yaml`.
+
+Le impostazioni inventate da noi si leggono con una classe `@ConfigurationProperties`: come si fa è nel [passo 13](spring-boot.md#passo-13-cambiare-un-valore-senza-toccare-il-codice). Il Catalogo per ora non ne ha.
 
 ### Avviare il Catalogo sul Mac
 
@@ -535,206 +216,153 @@ set -a; source ../../.env; set +a
 1. Nel terminale dove è acceso premi `Ctrl + C`.
 2. Nello stesso terminale rilancia `./mvnw spring-boot:run`. Le variabili ci sono ancora: `source` serve di nuovo solo in un terminale nuovo, o se hai cambiato `.env`.
 
-Se risponde `Port 8080 was already in use`, il Catalogo è ancora acceso in un altro terminale: trovalo e premi lì `Ctrl + C`.
+Se risponde `Port 8080 was already in use`, la porta è occupata dal Catalogo o dal progetto `libri` in un altro terminale (premi lì `Ctrl + C`), oppure dal Catalogo in Docker (`docker compose stop catalog` dalla cartella del progetto).
 
-### Impostazioni nostre
+### Il Catalogo sta bene?
 
-Le impostazioni nostre si leggono con una classe dedicata:
-
-```java
-@Validated
-@ConfigurationProperties("library")
-public record LibraryProperties(@Positive int maxLoanDays) {
-}
-```
-
-`library.max-loan-days` diventa `maxLoanDays`. `@Validated` controlla i valori all'avvio, e `@ConfigurationPropertiesScan` sulla classe principale fa trovare queste classi a Spring:
-
-```java
-@SpringBootApplication
-@ConfigurationPropertiesScan
-public class LibraryApplication {
-
-    public static void main(String[] args) {
-        SpringApplication.run(LibraryApplication.class, args);
-    }
-}
-```
-
-Per usarle basta chiedere `LibraryProperties` nel costruttore, come qualsiasi altro bean.
-
-**Actuator** aggiunge `http://localhost:8080/actuator/health`, che risponde se il servizio sta bene:
+La libreria **Actuator** aggiunge un indirizzo che lo dice, `http://localhost:8080/actuator/health`:
 
     {"groups":["liveness","readiness"],"status":"UP"}
 
-## 9. I test
+Lo usano Docker e, più avanti, Kubernetes per capire se il servizio funziona ([passo 29](spring-boot-parte-3.md#passo-29-guardare-dentro-un-programma-acceso)).
 
-| Tipo | Cosa avvia | Velocità | Per cosa |
-|---|---|---|---|
-| Unitario | Solo la classe | Millisecondi | Regole e casi particolari |
-| Di integrazione | Tutto, con un MongoDB vero | Secondi | Verificare che i pezzi lavorino insieme |
+## 7. I test
 
-Ogni test ha tre parti: **preparo, eseguo, controllo**. Il nome descrive il comportamento atteso.
+Come si scrivono è nel [passo 14](spring-boot.md#passo-14-farsi-controllare-dai-test). Quelli del Catalogo:
 
-### Unitario
+| File | Cosa prova | Cosa accende |
+|---|---|---|
+| `CatalogItemServiceTest` | Le regole del service, con un repository finto | Niente: millisecondi |
+| `CatalogItemApiTest` | Le API, dalla richiesta al database | Tutto, con un MongoDB temporaneo |
+| `ApiDocumentationTest` | Il [manuale delle API](openapi.md) | Tutto |
+| `CatalogApplicationTests` | Che il servizio si avvii | Tutto |
 
-```java
-class BookServiceTest {
+Dalla cartella `services/catalog`, con Docker Desktop acceso:
 
-    private final BookRepository repository = mock(BookRepository.class);
-    private final BookService service = new BookService(repository);
-
-    @Test
-    void removesSpacesAroundTheTitle() {
-        when(repository.save(any())).thenAnswer(call -> call.getArgument(0));
-
-        Book book = service.create(new CreateBookRequest("  Il nome della rosa ", 1980));
-
-        assertThat(book.title()).isEqualTo("Il nome della rosa");
-    }
-
-    @Test
-    void failsWhenTheBookDoesNotExist() {
-        when(repository.findById("42")).thenReturn(Optional.empty());
-
-        assertThatThrownBy(() -> service.findById("42"))
-                .isInstanceOf(BookNotFoundException.class);
-    }
-}
+```bash
+./mvnw verify
+./mvnw test -Dtest=CatalogItemServiceTest
 ```
 
-- Non c'è Spring: `BookService` si crea con `new`. È possibile perché riceve tutto dal costruttore.
-- `mock(...)` crea un repository finto e `when(...)` decide cosa risponde.
-- `assertThat` controlla il risultato, `assertThatThrownBy` controlla che venga lanciato un errore.
+Il primo li esegue tutti, ed è quello da lanciare prima di ogni pull request. Il secondo solo quelli di una classe, comodo mentre lavori: `CatalogItemServiceTest` non ha bisogno di Docker.
 
-Il repository finto va bene per provare le regole. Per sapere se i dati vengono davvero salvati serve il test di integrazione.
+I test non devono dipendere l'uno dall'altro né dall'ordine: se condividono dati, vanno puliti prima di ogni test, in un metodo con `@BeforeEach`.
 
-### Di integrazione
+## 8. Leggere gli errori
 
-```java
-@SpringBootTest
-@AutoConfigureMockMvc
-@Import(TestcontainersConfiguration.class)
-class BookApiTest {
-
-    @Autowired
-    private MockMvcTester mvc;
-
-    @Autowired
-    private BookRepository repository;
-
-    @Test
-    void savesABook() {
-        assertThat(mvc.post().uri("/api/v1/books")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("""
-                        { "title": "Il nome della rosa", "year": 1980 }
-                        """))
-                .hasStatus(HttpStatus.CREATED)
-                .bodyJson().extractingPath("$.title").isEqualTo("Il nome della rosa");
-
-        assertThat(repository.findByYear(1980)).hasSize(1);
-    }
-
-    @Test
-    void rejectsABookWithoutTitle() {
-        assertThat(mvc.post().uri("/api/v1/books")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("{ \"year\": 1980 }"))
-                .hasStatus(HttpStatus.BAD_REQUEST);
-    }
-
-    @Test
-    void returns404ForAnUnknownBook() {
-        assertThat(mvc.get().uri("/api/v1/books/42"))
-                .hasStatus(HttpStatus.NOT_FOUND);
-    }
-}
-```
-
-- `@SpringBootTest` avvia tutta l'applicazione.
-- `@Import(TestcontainersConfiguration.class)` le dà il MongoDB temporaneo.
-- `MockMvcTester` invia richieste ai controller senza passare dalla rete.
-- `@Autowired` chiede un bean a Spring. Nel codice dell'applicazione usiamo il costruttore; nei test è accettato.
-- `"""` apre e chiude un testo su più righe.
-
-I test non devono dipendere l'uno dall'altro né dall'ordine. Se condividono dati, vanno puliti prima di ogni test, in un metodo con `@BeforeEach`.
-
-## 10. Leggere gli errori
-
-Quando un'eccezione non è gestita, Java stampa lo **stack trace**: l'elenco dei metodi attraversati. È lungo, ma si legge così:
-
-1. cerca l'**ultimo** `Caused by:`, che di solito è la causa vera;
-2. cerca la prima riga che contiene il **tuo** package, `it.collezionisti`: è il punto del tuo codice coinvolto.
-
-A volte Spring Boot spiega il problema in modo chiaro. Con `MAX_LOAN_DAYS=-5`:
-
-    APPLICATION FAILED TO START
-
-    Property: library.maxLoanDays
-    Value: "-5"
-    Reason: deve essere superiore a 0
-
-Errori frequenti:
+Come si legge un errore lungo è spiegato nel [passo 15](spring-boot.md#il-metodo-in-tre-mosse). Nel Catalogo il package da cercare è `it.collezionisti`.
 
 | Sintomo | Causa probabile |
 |---|---|
-| `The connection string is invalid` all'avvio | Manca la variabile con l'indirizzo di MongoDB: Spring usa il testo `${MONGODB_URI}` così com'è. Per il Catalogo: [caricare `.env`](#avviare-il-catalogo-sul-mac) |
+| `The connection string is invalid` all'avvio | Manca la variabile con l'indirizzo di MongoDB, e Spring usa il testo `${CATALOG_MONGODB_URI}` così com'è: [carica `.env`](#avviare-il-catalogo-sul-mac) |
+| La richiesta resta ferma 30 secondi, poi `500` e `MongoTimeoutException` | MongoDB è spento: `docker compose up -d --wait` |
+| `Port 8080 was already in use` | La porta è occupata: [come liberarla](#avviare-il-catalogo-sul-mac) |
 | `required a bean of type ... that could not be found` | Manca l'annotazione, o la classe è fuori dal package principale |
-| `No property ... found for type ...` | Nome di campo sbagliato in un metodo derivato del repository |
-| `Port 8080 was already in use` | Un'altra applicazione, o un avvio precedente, usa la porta |
+| `No property ... found for type ...` | Nome di campo sbagliato in un metodo del repository |
+| `Ambiguous mapping` all'avvio | Due metodi rispondono allo stesso indirizzo |
 | Risposta `404` su un indirizzo che esiste | Percorso o versione sbagliati, o classe senza `@RestController` |
 | Risposta `415` | Manca l'intestazione `Content-Type: application/json` |
-| Dati sbagliati accettati | Manca `@Valid` nel controller |
+| Dati sbagliati accettati | Manca `@Valid`, nel controller o su un oggetto contenuto |
 
-## 11. Tabella delle annotazioni
+## 9. La mappa di Spring
 
-| Annotazione | Dove | Significato |
+Gli elementi principali, con il passo in cui sono spiegati: da 1 a 16 nella [prima guida](spring-boot.md), da 17 a 30 nella [terza parte](spring-boot-parte-3.md).
+
+### Creare e collegare gli oggetti
+
+| Elemento | A cosa serve | Passo |
 |---|---|---|
-| `@SpringBootApplication` | Classe principale | Avvia autoconfigurazione e ricerca dei bean |
-| `@RestController` | Classe | Risponde a richieste HTTP con JSON |
-| `@RequestMapping` | Classe | Inizio comune dei percorsi |
-| `@GetMapping`, `@PostMapping`, `@PutMapping`, `@DeleteMapping` | Metodo | Quale richiesta gestisce |
-| `@RequestBody` | Parametro | Il corpo della richiesta |
-| `@PathVariable` | Parametro | Un pezzo del percorso |
-| `@RequestParam` | Parametro | Un valore dopo `?`, come `?year=1980` |
-| `@Valid` | Parametro | Applica le regole di validazione |
-| `@RestControllerAdvice` | Classe | Gestisce gli errori dei controller |
-| `@ExceptionHandler` | Metodo | Gestisce un tipo di errore |
-| `@Service` | Classe | Bean con le regole dell'applicazione |
-| `@Component` | Classe | Bean generico |
-| `@Configuration` | Classe | Contiene metodi `@Bean` |
-| `@Bean` | Metodo | Costruisce un bean |
-| `@ConfigurationProperties` | Classe | Legge un gruppo di impostazioni |
-| `@Document` | Classe | Documento MongoDB |
-| `@Id` | Campo | Identificatore |
-| `@Test` | Metodo | Un test |
-| `@SpringBootTest` | Classe di test | Avvia tutta l'applicazione |
+| `@SpringBootApplication` | Punto di partenza | 4 |
+| `@Service`, `@Repository`, `@Component` | Crea un bean da una classe nostra | 3, 18 |
+| `@Configuration`, `@Bean` | Crea un bean da una classe non nostra | 17 |
+| `@Primary`, `@Qualifier` | Sceglie tra più bean | 19 |
+| `@Profile` | Crea il bean solo in certi ambienti | 18 |
+| `ApplicationRunner` | Esegue qualcosa all'avvio | 18 |
+| `@ConfigurationProperties`, `@ConfigurationPropertiesScan` | Legge la configurazione | 13 |
+| `@ConditionalOn...` | Come decide l'autoconfigurazione | 29 |
 
-## 12. Verifica se hai capito
+### Web
 
-Rispondi prima di aprire le soluzioni.
+| Elemento | A cosa serve | Passo |
+|---|---|---|
+| `@RestController`, `@RequestMapping` | Risponde alle richieste | 4, 8 |
+| `@GetMapping`, `@PostMapping`, `@PutMapping`, `@DeleteMapping` | Quale richiesta | 4, 16, 20 |
+| `@RequestBody`, `@PathVariable`, `@RequestParam` | Legge i dati della richiesta | 4, 10 |
+| `@ResponseStatus`, `ResponseEntity` | Decide la risposta | 4, 12 |
+| `@Valid`, `@NotNull`, `@NotBlank`, `@Positive`, `@PositiveOrZero`, `@Size` | Controlla i dati | 11 |
+| `@NotEmpty` | La lista deve avere almeno un elemento | 23 |
+| `@RestControllerAdvice`, `@ExceptionHandler`, `ProblemDetail` | Gestisce gli errori | 12 |
+| `RestClient` | Chiama altri servizi | 26 |
+| `@ParameterObject` | È di springdoc, non di Spring: nel manuale delle API mostra i parametri di `Pageable` uno per uno | [guida OpenAPI](openapi.md) |
 
-1. Perché `BookController` non scrive `new BookService(...)`?
-2. Dove metteresti la regola "non si possono salvare due libri con lo stesso titolo e anno"?
-3. Cosa succede se tolgo `@Valid`?
-4. Perché esistono sia `Book` sia `BookResponse`?
-5. Chi scrive il codice di `BookRepository`?
+### Dati
 
-<details>
-<summary>Soluzioni</summary>
+| Elemento | A cosa serve | Passo |
+|---|---|---|
+| `MongoRepository`, `findBy...` | Legge e scrive | 9, 10 |
+| `@Document`, `@Id` | Descrive ciò che si salva | 9 |
+| `@Version` | Impedisce di sovrascrivere modifiche altrui | 20 |
+| `@CompoundIndex` | Impedisce i doppioni | 21 |
+| `Pageable`, `Page`, `@PageableDefault` | Un pezzo alla volta | 22 |
+| `@Transactional` | O tutto o niente | 23 |
 
-1. Lo riceve da Spring nel costruttore. Così non deve sapere come si costruisce, e nei test si può sostituire.
-2. Nel service, perché è una regola dell'applicazione. Con richieste contemporanee serve anche un indice unico in MongoDB: due richieste potrebbero controllare nello stesso istante e salvare entrambe.
-3. Le regole come `@NotBlank` non vengono controllate e un libro senza titolo arriva al service.
-4. `Book` è la forma salvata nel database, `BookResponse` quella mostrata fuori. Separandoli si può cambiare l'uno senza rompere l'altro.
-5. Spring Data, all'avvio, partendo dall'interfaccia.
+### Lavori, eventi, sicurezza, controllo
 
-</details>
+| Elemento | A cosa serve | Passo |
+|---|---|---|
+| `ApplicationEventPublisher`, `@EventListener`, `@TransactionalEventListener` | Annunciare fatti | 24 |
+| `@EnableScheduling`, `@Scheduled` | Lavori ripetuti | 25 |
+| `SecurityFilterChain` | Chi può fare cosa | 27 |
+| `Logger` | Scrivere cosa succede | 18 |
+| Actuator | Stato di salute e misure | 29 |
+
+### Test
+
+| Elemento | A cosa serve | Passo |
+|---|---|---|
+| `@Test`, `@BeforeEach`, `mock` | Test senza Spring | 14 |
+| `@SpringBootTest`, `@ServiceConnection`, `@AutoConfigureMockMvc` | Test di tutto, con un database vero | 14 |
+| `@Autowired` | Chiede un bean, nei test | 14 |
+| `@TestConfiguration`, `@Import` | Una configurazione per i test, e come usarla | [sezione 3](#3-i-file-del-catalogo) |
+| `@WebMvcTest`, `@DataMongoTest`, `@RestClientTest` | Test di una parte | 28 |
+| `@MockitoBean` | Un bean finto | 28 |
+| `@WithMockUser` | Finge l'accesso | 27 |
+
+### Altri che potresti incontrare
+
+Non li abbiamo usati, ma nel codice di un'azienda si vedono. Basta riconoscerli:
+
+| Elemento | Significato |
+|---|---|
+| `@Autowired` su un campo | Modo più vecchio di ricevere un bean. Meglio il costruttore |
+| `@Value("${nome}")` | Legge una sola impostazione. Se sono di più, meglio `@ConfigurationProperties` |
+| `@PostConstruct`, `@PreDestroy` | Eseguono un metodo dopo la creazione del bean, o prima dello spegnimento |
+| `@Scope` | Cambia quanti oggetti crea Spring. Quasi sempre va bene uno solo |
+| `@PatchMapping` | Modifica solo alcuni campi |
+| `@RequestHeader` | Legge un'intestazione della richiesta |
+| `@Query` | Scrive a mano una ricerca, quando il nome del metodo sarebbe troppo lungo |
+| `MongoTemplate` | Operazioni su MongoDB che un repository non copre |
+| `@CreatedDate`, `@LastModifiedDate` | Date riempite da sole. Vanno accese con `@EnableMongoAuditing` |
+| `@Async` | Esegue il metodo in parallelo, senza far aspettare chi chiama. Va accesa con `@EnableAsync` |
+| `@Cacheable` | Ricorda il risultato di un metodo. Va accesa con `@EnableCaching` |
+| `@PreAuthorize` | Regola di sicurezza sopra un singolo metodo. Va accesa con `@EnableMethodSecurity` |
+| `@Entity`, `JpaRepository` | Gli equivalenti di `@Document` e `MongoRepository` per i database SQL: molto comuni in azienda |
+| `@Controller` | Come `@RestController`, ma per restituire pagine HTML |
+
+### Ciò che impareremo nel progetto
+
+Questi argomenti hanno senso solo con più servizi. Avranno la loro parte di guida quando ci arriveremo:
+
+| Argomento | Fase |
+|---|---|
+| Login con Keycloak, JWT, gateway | 2 |
+| Riprovare e isolare i guasti tra servizi | 3 |
+| Messaggi con RabbitMQ, outbox, saga | 4 |
+| Tracing e raccolta delle metriche | 5 |
 
 Per approfondire: [documentazione di Spring Boot](https://docs.spring.io/spring-boot/) e [guide ufficiali](https://spring.io/guides).
 
-## 13. Diario del progetto
+## 10. Diario del progetto
 
 ### 28 dicembre 2026: nasce il servizio Catalogo
 
@@ -745,8 +373,6 @@ Issue 5, branch `5-catalog-project`. Versioni: Spring Boot 4.2.1, Java 25.
 - Per ora il servizio si avvia nei test ma non ha ancora nessuna API.
 
 **Esercizio sui libri.** Prima di scrivere il Catalogo abbiamo fatto pratica con un progetto a parte, seguendo la [guida passo dopo passo](spring-boot.md): un limite alla lunghezza del titolo e il conteggio dei libri. L'errore trovato nella review: la lunghezza veniva misurata **prima** di togliere gli spazi, quindi un titolo valido poteva essere rifiutato. La regola va applicata allo stesso valore che si salva.
-
-L'esempio dei libri di questa guida è stato compilato ed eseguito con le stesse versioni. Non fa parte del progetto.
 
 ### 28 dicembre 2026: creare una scheda
 

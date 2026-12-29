@@ -1,10 +1,27 @@
 # Preparazione del Mac
 
-Cosa abbiamo installato, perché e come rifarlo su un altro computer.
+Cosa installare per lavorare al progetto, perché e come controllare che funzioni.
 
 ## 1. Il terminale in breve
 
-macOS usa la shell **zsh**, il programma che legge ed esegue i comandi. All'apertura di ogni terminale legge il file `~/.zshrc`, dove `~` è la tua cartella personale: lì stanno le impostazioni che devono valere sempre.
+Il terminale è una finestra in cui si danno comandi scrivendo. Aprilo con `Cmd + Spazio`, scrivi `Terminale` e premi Invio. Lavora sempre **dentro una cartella**, e i comandi agiscono lì:
+
+    ~                        la tua cartella personale
+     +-- Desktop
+          +-- collezionisti        cd ~/Desktop/collezionisti
+               +-- services
+                    +-- catalog    da collezionisti: cd services/catalog
+
+| Comando | Cosa fa |
+|---|---|
+| `pwd` | Mostra in quale cartella sei |
+| `ls` | Elenca i file; `ls -a` anche quelli nascosti, che iniziano con un punto |
+| `cd NOME` | Entra in una cartella |
+| `cd ..` | Torna alla cartella che la contiene |
+| Tasto `Tab` | Completa il nome che stai scrivendo |
+| Freccia su | Richiama il comando precedente |
+
+A leggere ed eseguire i comandi è un programma chiamato **zsh**. All'apertura di ogni terminale legge il file `~/.zshrc`: lì stanno le impostazioni che devono valere sempre. Nelle guide trovi anche questi simboli:
 
 | Simbolo o comando | Significato |
 |---|---|
@@ -17,9 +34,13 @@ macOS usa la shell **zsh**, il programma che legge ed esegue i comandi. All'aper
 | `source ~/.zshrc` | Rilegge le impostazioni senza riaprire il terminale |
 | `Ctrl + C` | Interrompe il comando in corso |
 
+**`command not found: NOME`** vuol dire che il programma non è installato, oppure che il terminale era già aperto quando l'hai installato: aprine uno nuovo.
+
 ## 2. Homebrew
 
-Installa e aggiorna programmi dal terminale.
+Installa e aggiorna programmi dal terminale. Su un Mac nuovo non c'è: copia il comando da [brew.sh](https://brew.sh), incollalo nel terminale e premi Invio. Chiede la password del Mac; mentre la scrivi non compare niente, è normale. Alla fine mostra "Next steps", alcune righe da copiare ed eseguire: servono perché il terminale trovi `brew`.
+
+`brew --version` deve stampare un numero di versione. Poi installa Git e `gh` seguendo [La prima volta](git-github.md#la-prima-volta), che scarica anche il progetto.
 
 | Comando | Cosa fa |
 |---|---|
@@ -31,21 +52,26 @@ Installa e aggiorna programmi dal terminale.
 
 ## 3. Java
 
-Serve per il backend. Usiamo **Temurin 25**, una distribuzione gratuita del JDK, cioè l'insieme di strumenti per compilare ed eseguire Java. La variabile `JAVA_HOME`, impostata in `~/.zshrc`, dice agli altri programmi quale JDK usare: è importante perché sul Mac c'è anche il 26.
+Serve per il **backend**, la parte del programma che lavora dietro le quinte. Usiamo **Temurin 25**, una distribuzione gratuita del **JDK**, cioè l'insieme di strumenti per compilare ed eseguire Java.
 
 ```bash
+brew install --cask temurin@25
+echo 'export JAVA_HOME=$(/usr/libexec/java_home -v 25)' >> ~/.zshrc
+source ~/.zshrc
 java -version
-echo $JAVA_HOME
-/usr/libexec/java_home -V
 ```
 
-L'ultimo comando elenca tutti i JDK installati.
+L'ultimo comando deve mostrare `25` e `Temurin`.
+
+`JAVA_HOME` dice agli altri programmi quale JDK usare; `export` la rende visibile a loro e `-v 25` sceglie il 25 anche se ce ne sono altri. `/usr/libexec/java_home -V` elenca tutti i JDK installati.
 
 ## 4. Node, fnm e npm
 
+Questa sezione e la prossima servono per il **frontend**, le pagine viste dall'utente, che arriva nella fase 2. Se lavori solo sul backend puoi saltarle.
+
 - **Node** esegue JavaScript fuori dal browser: serve agli strumenti di Angular.
 - **fnm** gestisce più versioni di Node sullo stesso Mac.
-- **npm** arriva con Node e gestisce i pacchetti, come Maven per Java.
+- **npm** arriva con Node e scarica le librerie, cioè il codice già pronto che un progetto usa.
 
 ```bash
 brew install fnm
@@ -55,7 +81,7 @@ fnm install 24
 node -v
 ```
 
-La riga aggiunta a `~/.zshrc` attiva fnm in ogni terminale. Con `--use-on-cd`, entrando in una cartella che contiene un file `.node-version` o `.nvmrc`, fnm passa da solo alla versione indicata.
+`node -v` deve mostrare un numero che inizia con `v24`. La riga aggiunta a `~/.zshrc` attiva fnm in ogni terminale. Con `--use-on-cd`, entrando in una cartella che contiene un file `.node-version` o `.nvmrc`, fnm passa da solo alla versione indicata.
 
 | Comando | Cosa fa |
 |---|---|
@@ -72,18 +98,26 @@ npm install -g @angular/cli@22
 ng version
 ```
 
-`-g` installa il pacchetto per tutte le cartelle, `@22` fissa la versione principale. I pacchetti globali appartengono alla singola versione di Node: se la cambi e `ng` sparisce, reinstallalo.
+`ng version` deve mostrare Angular CLI 22. `-g` installa il pacchetto per tutte le cartelle, `@22` fissa la versione principale. I pacchetti globali appartengono alla singola versione di Node: se la cambi e `ng` sparisce, reinstallalo.
 
 ## 6. Compass e Postman
 
-- **MongoDB Compass** mostra e modifica i dati del database.
-- **Postman** invia richieste HTTP alle API, per provare il backend senza il frontend. Con un account sincronizza le raccolte sul proprio cloud: non salvarci password o token reali.
+- **MongoDB Compass** mostra e modifica i dati del database. Come collegarlo è in [Docker](docker.md#5-uso-quotidiano).
+- **Postman** serve a provare il backend senza le pagine: vedi la [guida Postman](postman.md).
 
 ```bash
 brew install --cask mongodb-compass postman
 ```
 
 ## 7. VS Code
+
+È l'editor in cui scriviamo il codice:
+
+```bash
+brew install --cask visual-studio-code
+```
+
+Le estensioni aggiungono il supporto ai linguaggi:
 
 | Estensione | A cosa serve |
 |---|---|
@@ -93,13 +127,18 @@ brew install --cask mongodb-compass postman
 | `dbaeumer.vscode-eslint` | Errori e cattive abitudini in TypeScript |
 | `esbenp.prettier-vscode` | Formattazione del codice frontend |
 | `EditorConfig.EditorConfig` | Applica le regole di `.editorconfig` |
+| `anthropic.claude-code` | Claude Code, l'assistente che lavora sui file del progetto. Richiede un account Claude |
+
+Si installano una alla volta con il nome della prima colonna, per esempio:
 
 ```bash
-code --install-extension NOME
+code --install-extension vscjava.vscode-java-pack
 code --list-extensions
 ```
 
-Nelle impostazioni utente, `"claudeCode.initialPermissionMode": "default"` fa sì che ogni nuova sessione di Claude Code chieda conferma prima di modificare i file.
+Se compare `command not found: code`, in VS Code premi `Cmd + Shift + P` e scegli `Shell Command: Install 'code' command in PATH`.
+
+**Claude Code** può chiedere conferma prima di modificare i file: premi `Cmd + Shift + P`, scegli `Preferences: Open User Settings (JSON)` e aggiungi tra le parentesi graffe `"claudeCode.initialPermissionMode": "default"`, separata dalle altre righe con una virgola.
 
 **Problema comune: una modifica fatta da altri sparisce.** Se un programma, per esempio Claude Code, cambia un file che hai aperto e in cui stai già scrivendo, VS Code può mostrare ancora la versione vecchia. Salvando, sovrascrivi quella nuova:
 
@@ -113,20 +152,15 @@ Nelle impostazioni utente, `"claudeCode.initialPermissionMode": "default"` fa s�
 
 ## 8. Docker: prima verifica
 
-Docker esegue programmi in ambienti isolati. Un'**immagine** è il modello, un **container** è un'immagine in esecuzione. Il resto è nella guida [Docker e Docker Compose](docker.md).
+Docker esegue programmi isolati dal resto del Mac: per esempio il nostro database. Come funziona è nella guida [Docker e Docker Compose](docker.md).
 
 ```bash
+brew install --cask docker-desktop
 open -a Docker
 docker run --rm hello-world
-docker compose version
-docker info --format 'CPU: {{.NCPU}}  Memoria: {{.MemTotal}}'
 ```
 
-- `open -a Docker` avvia Docker Desktop, che deve essere acceso perché i comandi funzionino.
-- `docker run` scarica l'immagine se manca e avvia un container; `--rm` lo elimina quando finisce.
-- `docker info` mostra le risorse disponibili; `--format` sceglie cosa stampare.
-
-Se compare `failed to connect to the docker API`, Docker Desktop è spento.
+`open -a Docker` avvia Docker Desktop, che deve restare acceso. Al primo avvio chiede di accettare le condizioni. L'ultimo comando deve stampare `Hello from Docker!`; se dà un errore, vedi i [problemi comuni di Docker](docker.md#7-problemi-comuni).
 
 ## 9. Diario
 
@@ -142,5 +176,3 @@ Se compare `failed to connect to the docker API`, Docker Desktop è spento.
 | Docker / Compose | 29.4.0 / 5.8.1 |
 
 Docker ha a disposizione 10 CPU e circa 8 GB di memoria, su 16 GB del Mac.
-
-L'installazione di `gh` e la configurazione di Git sono nella guida [Git e GitHub](git-github.md#8-diario-del-progetto).

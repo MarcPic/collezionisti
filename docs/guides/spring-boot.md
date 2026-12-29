@@ -20,11 +20,16 @@ Costruiamo una piccola lista di libri. Tutti i programmi si possono copiare ed e
 
 Il riassunto finale è in [Tutto in una pagina](#tutto-in-una-pagina).
 
-**[Terza parte: verso un servizio vero](spring-boot-parte-3.md)**, passi da 17 a 30, in un altro file: profili, modifiche contemporanee, pagine, transazioni, eventi, chiamate tra servizi, sicurezza. Alla fine c'è la mappa di tutti gli elementi di Spring.
+**[Terza parte: verso un servizio vero](spring-boot-parte-3.md)**, passi da 17 a 30, in un altro file: profili, modifiche contemporanee, pagine, transazioni, eventi, chiamate tra servizi, sicurezza.
+
+La mappa di tutti gli elementi di Spring è nella [guida di riferimento](spring-boot-riferimento.md#9-la-mappa-di-spring).
 
 Fai un passo alla volta, eseguendo il codice. Se un passo non è chiaro, fermati lì: quelli dopo si basano su quello.
 
-Ti serve solo il Java di base. Se `record`, `List` o i costruttori non ti sono familiari, guarda prima le sezioni 4, 5 e 8 della [guida Java](java.md).
+**Prima di iniziare:**
+
+- Java 25 installato ([preparazione del Mac](preparazione-mac.md)): `java -version` deve rispondere `25`;
+- il Java di base: classi e [costruttori](java.md#il-costruttore), `record`, interfacce, liste e stream, `Optional`, eccezioni. Sono le sezioni 4, 5, 7, 8, 9 e 10 della [guida Java](java.md).
 
 ## Passo 1: un programma che fa tutto
 
@@ -264,7 +269,15 @@ rm libri.zip
 code libri
 ```
 
-`dependencies=web` chiede solo ciò che serve per rispondere a richieste HTTP. Niente database, niente Docker. L'ultimo comando apre il progetto in VS Code.
+[start.spring.io](https://start.spring.io) è il sito di Spring che prepara un progetto vuoto ma già funzionante. Il comando `curl` gli manda le nostre scelte e scarica il risultato:
+
+- ogni `-d` è una scelta: versioni, nome, package. `dependencies=web` chiede solo ciò che serve per rispondere a richieste HTTP: niente database, niente Docker;
+- `-o libri.zip` è il file in cui salvarlo;
+- `-f` fa fallire il comando se il sito risponde con un errore, invece di salvarlo come se fosse il progetto.
+
+`unzip` lo estrae nella cartella `libri` e `code` la apre in VS Code.
+
+`type=maven-project` indica **Maven**, lo strumento che scarica le librerie, compila e avvia. Il progetto lo contiene già: si usa con il comando `./mvnw` ([guida Maven](maven.md)).
 
 ### Il codice
 
@@ -407,6 +420,8 @@ cd ~/Desktop/libri
 
 Quando leggi `Started LibriApplication` è pronto. **Non torna al prompt, ed è giusto così**: resta acceso in attesa. Si ferma con `Ctrl + C`.
 
+Se invece compare `Port 8080 was already in use`, un altro programma occupa la porta. Spesso è il Catalogo: fermalo con `Ctrl + C` nel suo terminale oppure, se gira in Docker, con `docker compose stop catalog` dalla cartella del progetto.
+
 **Apri un secondo terminale** e aggiungi un libro:
 
 ```bash
@@ -455,6 +470,8 @@ La `List<Book>` di Java è diventata JSON: anche questo lo fa Spring.
 Vogliamo che i libri restino. Quale classe va cambiata? Quella che conserva: il **repository**.
 
 Per ora questo passo leggilo e basta: lo metterai in pratica nel passo 9.
+
+Useremo **MongoDB**, un database: un programma a parte, che conserva i dati su disco. Li salva come **documenti**, molto simili al JSON, raccolti in **collection**: la collection `books` conterrà tutti i libri.
 
 **Prima**, venti righe con una lista. **Dopo:**
 
@@ -557,7 +574,7 @@ Il programma funziona, ma non è ancora come lo si scriverebbe in azienda. Conti
 | [15](#passo-15-rompere-apposta) | Gli errori di avvio spaventano | Leggerli |
 | [16](#passo-16-prova-tu) | Ora tocca a te | |
 
-**Come lavorare.** Ogni passo spiega le righe importanti. Sotto trovi **File completi**, da aprire per copiare il codice o confrontarlo con il tuo. Dopo ogni modifica: `Ctrl + C`, poi `./mvnw spring-boot:run`.
+**Come lavorare.** Ogni passo spiega le righe importanti, senza `package` e `import`. Sotto trovi **File completi**, da aprire per copiare il codice o confrontarlo con il tuo. Dopo ogni modifica: `Ctrl + C`, poi `./mvnw spring-boot:run`.
 
 Non farli tutti di fila: meglio fermarsi dopo ogni passo, quando funziona e ti è chiaro.
 
@@ -768,6 +785,11 @@ class BookController {
 docker run -d --name libri-mongo -p 127.0.0.1:27018:27017 mongo:8.0.40
 ```
 
+- `run` crea e avvia un container, `-d` lo lascia acceso senza occupare il terminale;
+- `--name` gli dà un nome, per ritrovarlo;
+- `-p 127.0.0.1:27018:27017` collega la porta 27018 del Mac alla 27017, quella su cui MongoDB ascolta nel container;
+- `mongo:8.0.40` è il programma da eseguire, con la versione.
+
 Non ha password, perché è solo per esercitarsi. Si ferma con `docker stop libri-mongo` e si riaccende con `docker start libri-mongo`.
 
 **2. La libreria.** In `pom.xml`, prima di `</dependencies>`:
@@ -808,12 +830,44 @@ interface BookRepository extends MongoRepository<Book, String> {
 
 - `@Document("books")`: salva questi oggetti nella collection `books`.
 - `@Id`: questo campo identifica il libro. Se è `null`, MongoDB ne inventa uno.
-- `BookRepository` non ha codice perché lo crea Spring all'avvio. `save`, `findAll` e `count` ci sono già.
+- `MongoRepository` offre già questi metodi:
+
+| Metodo | Cosa fa |
+|---|---|
+| `save(book)` | Crea il libro; se l'id esiste già, lo sostituisce. Restituisce il libro **con l'id**: usa quello |
+| `findById(id)` | Cerca per id, restituisce un `Optional` |
+| `findAll()` | Restituisce tutto |
+| `delete(book)`, `deleteById(id)` | Elimina |
+| `count()` | Conta |
 
 Nel service cambia solo `new Book(null, cleanTitle)`.
 
 <details>
 <summary>File completi</summary>
+
+`book/Book.java`
+
+```java
+package it.esempio.libri.book;
+
+import org.springframework.data.annotation.Id;
+import org.springframework.data.mongodb.core.mapping.Document;
+
+@Document("books")
+record Book(@Id String id, String title) {
+}
+```
+
+`book/BookRepository.java`
+
+```java
+package it.esempio.libri.book;
+
+import org.springframework.data.mongodb.repository.MongoRepository;
+
+interface BookRepository extends MongoRepository<Book, String> {
+}
+```
 
 `book/BookService.java`
 
@@ -859,6 +913,22 @@ class BookService {
 
     [{"id":"6b322bf7d24b51916f42e9a2","title":"Dune"}]
 
+Puoi guardarlo anche direttamente nel database:
+
+```bash
+docker exec libri-mongo mongosh --quiet libri --eval 'db.books.find()'
+```
+
+    [
+      {
+        _id: ObjectId('6b322bf7d24b51916f42e9a2'),
+        title: 'Dune',
+        _class: 'it.esempio.libri.book.Book'
+      }
+    ]
+
+`docker exec` esegue un comando dentro il container: qui `mongosh`, il terminale di MongoDB, sul database `libri`. `--eval` gli passa l'istruzione e `--quiet` nasconde i messaggi iniziali. `_class` lo aggiunge Spring Data, per ricordare da quale classe Java viene il documento.
+
 ## Passo 10: trovare un libro preciso
 
 **Il problema.** Sappiamo solo leggere tutti i libri. Con diecimila, è inutilizzabile.
@@ -890,6 +960,8 @@ Il libro potrebbe non esistere. Per questo il repository restituisce un `Optiona
 `/books/count` funziona ancora: tra `/count` e `/{id}`, Spring sceglie il percorso più preciso.
 
 ### La ricerca
+
+`search` **sostituisce** `findAll`, sia nel controller sia nel service. Se li lasci entrambi, due metodi rispondono a `GET /books` e il programma non parte: `Ambiguous mapping`.
 
 ```java
 @GetMapping
@@ -924,15 +996,15 @@ Le due con `year` funzioneranno dal passo 11, quando `Book` avrà anche l'anno.
     cerca   nel campo      che contiene   senza badare     il testo da cercare
             title di Book                 alle maiuscole
 
-Poi crea lui una classe che implementa l'interfaccia, con dentro la ricerca corrispondente. Quando chiami il metodo con `"euro"` sul campo `name`, a MongoDB arriva questo:
+Poi crea lui una classe che implementa l'interfaccia, con dentro la ricerca corrispondente. Quando chiami il metodo con `"du"`, a MongoDB arriva questo:
 
 ```json
-{ "name": { "$regularExpression": { "pattern": ".*euro.*", "options": "i" } } }
+{ "title": { "$regularExpression": { "pattern": ".*du.*", "options": "i" } } }
 ```
 
-`.*` vuol dire "qualsiasi testo", quindi "qualcosa, poi euro, poi qualcosa"; `i` vuol dire "ignora maiuscole e minuscole". Cambiando il nome cambia la ricerca: `findByYearGreaterThan(2000)` diventa `{ "year": { "$gt": 2000 } }`, dove `$gt` significa "maggiore di".
+`.*` vuol dire "qualsiasi testo", quindi "qualcosa, poi du, poi qualcosa"; `i` vuol dire "ignora maiuscole e minuscole". Cambiando il nome cambia la ricerca: `findByYearGreaterThan(2000)` diventa `{ "year": { "$gt": 2000 } }`, dove `$gt` significa "maggiore di".
 
-**Il nome quindi non è libero.** Se scrivi un campo che non esiste, per esempio `findByNome...`, il programma non parte: `No property 'nome' found for type 'CatalogItem'`. È un bene: lo scopri all'avvio e non quando qualcuno cerca.
+**Il nome quindi non è libero.** Se scrivi un campo che non esiste, per esempio `findByNome...`, il programma non parte: `No property 'nome' found for type 'Book'`. È un bene: lo scopri all'avvio e non quando qualcuno cerca.
 
 Per vedere le ricerche inviate, avvia il programma con questa variabile:
 
@@ -1103,6 +1175,8 @@ C'è anche un secondo problema. Usiamo `Book` per tre cose: ciò che riceviamo, 
     ciò che arriva      ciò che      ciò che
                         salvo        rispondo
 
+Quello che arriva e quello che esce si chiamano **DTO** (Data Transfer Object): servono solo a trasportare dati. C'è un terzo vantaggio: si può cambiare ciò che si salva senza rompere chi usa l'API.
+
 **1. La libreria** in `pom.xml`:
 
 ```xml
@@ -1140,13 +1214,33 @@ record BookResponse(String id, String title, Integer year) {
 
 **4. `Book` prende l'anno:** `record Book(@Id String id, String title, Integer year)`.
 
-**5. Nel controller compare `@Valid`:**
+**5. Il service riceve la richiesta intera**, non più il solo titolo. Il controllo "titolo vuoto" sparisce: ora lo fa `@NotBlank`.
+
+```java
+Book add(AddBookRequest request) {
+    String cleanTitle = request.title().strip();
+```
+
+**6. Nel controller compare `@Valid`:**
 
 ```java
 ResponseEntity<Object> add(@Valid @RequestBody AddBookRequest request) {
 ```
 
 `@Valid` è l'interruttore: **senza, le regole vengono ignorate** e nessuno te lo dice. Con `@Valid`, se i dati sono sbagliati Spring risponde `400` e il metodo **non viene nemmeno eseguito**.
+
+Le regole più usate:
+
+| Annotazione | Regola |
+|---|---|
+| `@NotNull` | Deve esserci |
+| `@NotBlank` | Testo presente e non fatto solo di spazi |
+| `@Size(max = 100)` | Lunghezza massima |
+| `@Positive`, `@PositiveOrZero` | Maggiore di zero; zero o maggiore |
+| `@Min(1)`, `@Max(10)` | Limiti numerici |
+| `@Valid` su un campo | Controlla anche le regole dell'oggetto contenuto in quel campo |
+
+Tranne `@NotNull` e `@NotBlank`, controllano il valore solo se c'è. **Scrivi sempre `message`**: senza, chi chiama riceve un testo generico come `must not be blank`.
 
 ### Quale regola va dove?
 
@@ -1160,6 +1254,33 @@ Il dubbio si risolve con una domanda: *posso deciderlo guardando solo quel campo
 
 <details>
 <summary>File completi</summary>
+
+`book/AddBookRequest.java`
+
+```java
+package it.esempio.libri.book;
+
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Positive;
+
+record AddBookRequest(
+        @NotBlank(message = "Il titolo è obbligatorio") String title,
+        @Positive(message = "L'anno deve essere maggiore di zero") Integer year) {
+}
+```
+
+`book/BookResponse.java`
+
+```java
+package it.esempio.libri.book;
+
+record BookResponse(String id, String title, Integer year) {
+
+    static BookResponse from(Book book) {
+        return new BookResponse(book.id(), book.title(), book.year());
+    }
+}
+```
 
 `book/Book.java`
 
@@ -1323,7 +1444,7 @@ Book findById(String id) {
 }
 ```
 
-"Dammi il libro, e se la scatola è vuota lancia questo errore."
+"Dammi il libro, e se la scatola è vuota lancia questo errore." Anche in `add` l'errore cambia nome: `IllegalArgumentException` diventa `InvalidBookException`.
 
 **3. Una classe li traduce in HTTP:**
 
@@ -1364,11 +1485,107 @@ class BookExceptionHandler {
 | 1. Lettura | Trasforma il JSON nell'oggetto Java | `"year": "ieri"`, o una graffa mancante | `HttpMessageNotReadableException` |
 | 2. Validazione | `@Valid` controlla i valori | titolo vuoto | `MethodArgumentNotValidException` |
 
-Se si ferma al primo, il secondo non parte, e `invalidRequest` non viene chiamato: serve un altro metodo per l'altro errore. Nel Catalogo c'è, in `CatalogItemExceptionHandler`: risponde con un testo fisso, perché il messaggio originale contiene dettagli interni come i nomi delle classi.
+Se si ferma al primo, il secondo non parte, e `invalidRequest` non viene chiamato: servirebbe un altro metodo. In `libri` non lo aggiungiamo: Spring risponde comunque `400`, ma senza spiegare il motivo. Il Catalogo ce l'ha, in `CatalogItemExceptionHandler`: risponde con un testo fisso, perché il messaggio originale contiene dettagli interni come i nomi delle classi.
 
-**4. Il controller torna semplicissimo:**
+**4. Il controller torna semplicissimo.** I due metodi che gestivano gli errori diventano:
 
 ```java
+@PostMapping
+@ResponseStatus(HttpStatus.CREATED)
+BookResponse add(@Valid @RequestBody AddBookRequest request) {
+    return BookResponse.from(service.add(request));
+}
+
+@GetMapping("/{id}")
+BookResponse findById(@PathVariable String id) {
+    return BookResponse.from(service.findById(id));
+}
+```
+
+Niente `try`, niente `if`: ogni metodo descrive solo il caso in cui va tutto bene. `@ResponseStatus(HttpStatus.CREATED)` dice "se finisce senza errori, rispondi 201".
+
+<details>
+<summary>File completi</summary>
+
+`book/BookNotFoundException.java`
+
+```java
+package it.esempio.libri.book;
+
+class BookNotFoundException extends RuntimeException {
+
+    BookNotFoundException(String id) {
+        super("Nessun libro con id " + id);
+    }
+}
+```
+
+`book/InvalidBookException.java`
+
+```java
+package it.esempio.libri.book;
+
+class InvalidBookException extends RuntimeException {
+
+    InvalidBookException(String message) {
+        super(message);
+    }
+}
+```
+
+`book/BookExceptionHandler.java`
+
+```java
+package it.esempio.libri.book;
+
+import java.util.stream.Collectors;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+
+@RestControllerAdvice
+class BookExceptionHandler {
+
+    @ExceptionHandler
+    ProblemDetail notFound(BookNotFoundException error) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, error.getMessage());
+    }
+
+    @ExceptionHandler
+    ProblemDetail invalidBook(InvalidBookException error) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, error.getMessage());
+    }
+
+    @ExceptionHandler
+    ProblemDetail invalidRequest(MethodArgumentNotValidException error) {
+        String messages = error.getFieldErrors().stream()
+                .map(fieldError -> fieldError.getDefaultMessage())
+                .sorted()
+                .collect(Collectors.joining(". "));
+        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, messages);
+    }
+}
+```
+
+`book/BookController.java`
+
+```java
+package it.esempio.libri.book;
+
+import jakarta.validation.Valid;
+import java.util.List;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
 @RestController
 @RequestMapping("/books")
 class BookController {
@@ -1403,11 +1620,6 @@ class BookController {
     }
 }
 ```
-
-Niente `try`, niente `if`: ogni metodo descrive solo il caso in cui va tutto bene. `@ResponseStatus(HttpStatus.CREATED)` dice "se finisce senza errori, rispondi 201".
-
-<details>
-<summary>File completi</summary>
 
 `book/BookService.java`
 
@@ -1588,6 +1800,21 @@ Non devi fare altro: Spring vede che serve e gliela consegna. È la stessa iniez
 <details>
 <summary>File completi</summary>
 
+`book/BookProperties.java`
+
+```java
+package it.esempio.libri.book;
+
+import jakarta.validation.constraints.Positive;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.validation.annotation.Validated;
+
+@Validated
+@ConfigurationProperties("books")
+record BookProperties(@Positive int maxTitleLength) {
+}
+```
+
 `LibriApplication.java`
 
 ```java
@@ -1672,7 +1899,7 @@ Ogni test ha tre momenti: **preparo, eseguo, controllo**.
 
 ### Un test veloce, per le regole
 
-In `src/test/java/it/esempio/libri/book/` crea:
+Crea `src/test/java/it/esempio/libri/book/BookServiceTest.java`. I test stanno nello stesso package del codice che provano, ma sotto `src/test`:
 
 ```java
 package it.esempio.libri.book;
@@ -1764,6 +1991,8 @@ Il test veloce non può dirci se la richiesta arriva davvero in MongoDB. Per que
 
 `<scope>test</scope>` significa che servono solo ai test e non finiscono nel programma.
 
+Nella stessa cartella dell'altro test crea `BookApiTest.java`:
+
 ```java
 package it.esempio.libri.book;
 
@@ -1837,9 +2066,16 @@ class BookApiTest {
 - `@BeforeEach` viene eseguito prima di ogni test: si parte sempre senza libri, così un test non influenza l'altro.
 - `@Autowired` chiede un bean a Spring. Si usa nei test; nel resto del codice si passa dal costruttore.
 
+Con Docker Desktop acceso, `verify` compila ed esegue **tutti** i test:
+
 ```bash
 ./mvnw verify
 ```
+
+    Tests run: 7, Failures: 0, Errors: 0, Skipped: 0
+    BUILD SUCCESS
+
+Sono i 3 test veloci, i 3 completi e `LibriApplicationTests`, creato insieme al progetto: controlla solo che il programma si avvii.
 
 ### Quale scegliere?
 
@@ -1878,6 +2114,12 @@ Spring Data legge il nome del metodo, cerca un campo `titel` e non lo trova. Sug
 
 Meglio un programma che non parte di uno che rifiuta tutti i titoli senza che nessuno capisca perché.
 
+**4. Spegni il database** mentre il programma è acceso: `docker stop libri-mongo`, poi `curl -i http://localhost:8080/books`. Per 30 secondi non succede niente, poi:
+
+    {"timestamp":"...","status":500,"error":"Internal Server Error","path":"/books"}
+
+Nel terminale del programma c'è la causa: `MongoTimeoutException: Timed out while waiting for a server`. Il programma ha cercato MongoDB per mezzo minuto e poi si è arreso. Con `docker start libri-mongo` torna a funzionare da solo.
+
 ### Il metodo, in tre mosse
 
 1. Cerca `APPLICATION FAILED TO START`: se c'è, la spiegazione è subito sotto.
@@ -1885,6 +2127,17 @@ Meglio un programma che non parte di uno che rifiuta tutti i titoli senza che ne
 3. Cerca il **tuo** package, `it.esempio`: indica il punto del tuo codice.
 
 Tutte le altre righe, quasi sempre, si possono ignorare.
+
+### Se il programma parte ma fa la cosa sbagliata
+
+Qui non c'è un errore da leggere: bisogna guardare i valori mentre il codice gira. È il lavoro del **debugger**, che ferma il programma su una riga scelta da te.
+
+1. In `BookService` fai clic a sinistra del numero di una riga di `add`: compare un punto rosso, il **breakpoint**.
+2. Ferma il programma nel terminale e riavvialo da VS Code: apri `LibriApplication` e premi `Debug`, la scritta sopra `main`.
+3. Aggiungi un libro con `curl`. Il programma si ferma su quella riga e a sinistra vedi il valore di ogni variabile.
+4. `F10` esegue la riga e passa alla successiva, `F5` riprende fino al prossimo breakpoint.
+
+`curl` intanto resta in attesa: è normale, la risposta arriva quando fai riprendere il programma.
 
 ## Passo 16: prova tu
 
@@ -1985,4 +2238,4 @@ Tieni il progetto e il suo database: servono per la terza parte.
 
 Nel nostro **Catalogo** ritroverai questi stessi pezzi, con le schede di monete e manga al posto dei libri.
 
-**Il prossimo passo è la [terza parte](spring-boot-parte-3.md).** Per cercare un dettaglio c'è la [guida di riferimento](spring-boot-riferimento.md). Il diario del progetto è [lì in fondo](spring-boot-riferimento.md#13-diario-del-progetto).
+**Il prossimo passo è la [terza parte](spring-boot-parte-3.md).** Per cercare un dettaglio c'è la [guida di riferimento](spring-boot-riferimento.md). Il diario del progetto è [lì in fondo](spring-boot-riferimento.md#10-diario-del-progetto).
