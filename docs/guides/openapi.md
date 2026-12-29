@@ -1,5 +1,7 @@
 # OpenAPI
 
+Prima di questa guida servono: cos'è un'API ([Postman](postman.md#1-a-cosa-serve)) e cosa sono le [annotazioni](java.md#annotazioni), le parole che iniziano con `@`.
+
 Indice:
 
 1. [A cosa serve](#1-a-cosa-serve)
@@ -66,17 +68,17 @@ springdoc ricava questo:
 
 ## 3. Vedere il manuale del Catalogo
 
-Dalla cartella `collezionisti`, con Docker Desktop acceso:
+Se il Catalogo è già acceso sul Mac, passa agli indirizzi qui sotto. Altrimenti avvialo in un container: serve il file `.env`, che si crea [la prima volta](docker.md#la-prima-volta). Dalla cartella `collezionisti`, con Docker Desktop acceso:
 
 ```bash
 docker compose up -d --build --wait catalog
 ```
 
-Le opzioni sono spiegate nella [guida Docker](docker.md). Poi apri nel browser:
+Le opzioni sono spiegate nella [guida Docker](docker.md#5-uso-quotidiano). Se la pagina non si apre subito, aspetta qualche secondo: Spring sta ancora partendo. Gli indirizzi da aprire nel browser:
 
 | Indirizzo | Cosa mostra |
 |---|---|
-| `http://localhost:8080/swagger-ui.html` | La pagina con tutte le operazioni |
+| `http://localhost:8080/swagger-ui.html` | La pagina con le sei operazioni: creare, leggere, elencare, cercare, modificare, eliminare |
 | `http://localhost:8080/v3/api-docs` | Il file OpenAPI da cui nasce la pagina |
 
 Clicca su un'operazione per vedere i dati richiesti e le risposte possibili. **Try it out** e poi **Execute** inviano una richiesta vera: una `DELETE` da qui elimina davvero la scheda.
@@ -103,7 +105,7 @@ I due stati devono essere uguali. Un errore nuovo vuole entrambi.
 
 ### Pagina, grandezza e ordine
 
-`Pageable` è un oggetto solo, ma chi chiama scrive tre parametri: `?page=0&size=5&sort=name`. Senza aiuto il manuale mostrava un unico parametro obbligatorio, `pageable`. `@ParameterObject` dice a springdoc di elencare i campi uno per uno:
+`Pageable`, l'oggetto che dice quale pagina dell'elenco vuoi ([passo 22](spring-boot-parte-3.md#passo-22-diecimila-libri)), è uno solo, ma chi chiama scrive tre parametri: `?page=0&size=5&sort=name`. Senza aiuto il manuale mostrava un unico parametro obbligatorio, `pageable`. `@ParameterObject` dice a springdoc di elencare i campi uno per uno:
 
 ```java
 @ParameterObject @PageableDefault(size = 20, sort = {"name", "id"}) Pageable pageable

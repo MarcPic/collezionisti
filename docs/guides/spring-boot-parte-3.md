@@ -21,18 +21,45 @@ Il metodo è lo stesso: un problema, lo strumento che lo risolve, una prova.
 | [29](#passo-29-guardare-dentro-un-programma-acceso) | Sta bene? E chi l'ha configurato? | Actuator, autoconfigurazione |
 | [30](#passo-30-verifica-finale) | Ho capito davvero? | Domande |
 
-In fondo trovi la [mappa di tutti gli elementi](#la-mappa-di-spring), con il passo in cui sono spiegati.
+La [mappa di tutti gli elementi](spring-boot-riferimento.md#9-la-mappa-di-spring), con il passo in cui sono spiegati, è nella guida di riferimento.
 
 **Se ti sembra tanto:** i passi 17, 18, 20, 22, 23 e 27 sono i più importanti per il nostro progetto. Gli altri puoi leggerli e tornarci quando servono.
 
+**Dove vanno i file nuovi.** Quelli che riguardano i libri nel package `book`, le configurazioni generali accanto a `LibriApplication`:
+
+    src/main/java/it/esempio/libri/
+        LibriApplication.java
+        TimeConfiguration.java          passo 17
+        TransactionConfiguration.java   passo 23
+        SchedulingConfiguration.java    passo 25
+        SecurityConfiguration.java      passo 27
+        book/                           tutto ciò che parla di libri
+        rating/                         passo 26: i voti, chiesti a un altro servizio
+    src/main/resources/
+        application.yaml
+        application-dev.yaml            passo 18
+
+Nei riquadri del testo mancano `package` e `import`; i **File completi** li hanno. Quando un file esisteva già, accanto al nome c'è scritto cosa cambia. Se VS Code propone più classi con lo stesso nome, scegli queste:
+
+| Classe | Package |
+|---|---|
+| `Clock` | `java.time` |
+| `Logger`, `LoggerFactory` | `org.slf4j` |
+| `Version` | `org.springframework.data.annotation` |
+| `Page`, `Pageable` | `org.springframework.data.domain` |
+| `Transactional` | `org.springframework.transaction.annotation` |
+| `Customizer` | `org.springframework.security.config` |
+
 ## Preparazione
 
-Le transazioni del passo 23 richiedono un MongoDB avviato come **replica set**, come quello dei collezionisti. Ricreiamo ora quello di prova. **Cancella i libri di prova salvati finora.**
+Le transazioni del passo 23 richiedono un MongoDB avviato come **replica set**, come quello dei collezionisti: un gruppo di MongoDB che tengono gli stessi dati, qui formato da uno solo ([perché serve](docker.md#3-il-replica-set-di-mongodb)). Ricreiamo ora quello di prova. **Cancella i libri di prova salvati finora.**
 
 ```bash
 docker rm -f libri-mongo
 docker run -d --name libri-mongo -p 127.0.0.1:27018:27017 mongo:8.0.40 --replSet rs0
 ```
+
+`rm -f` elimina il container anche se è acceso. `--replSet rs0` è un'opzione di MongoDB: "fai parte del gruppo `rs0`".
 
 Aspetta qualche secondo che MongoDB si avvii, poi:
 
@@ -40,7 +67,9 @@ Aspetta qualche secondo che MongoDB si avvii, poi:
 docker exec libri-mongo mongosh --quiet --eval 'rs.initiate({_id: "rs0", members: [{_id: 0, host: "localhost:27017"}]})'
 ```
 
-In `application.yaml` cambia l'indirizzo, aggiungendo la parte finale:
+`rs.initiate` crea il gruppo e indica chi ne fa parte. La risposta deve contenere `ok: 1`. Se invece compare un errore di connessione, MongoDB non era ancora pronto: ripeti il comando.
+
+In `application.yaml` cambia l'indirizzo, aggiungendo la parte finale, che significa "collegati proprio a questo, senza cercare gli altri del gruppo":
 
 ```yaml
     uri: ${MONGODB_URI:mongodb://localhost:27018/libri?directConnection=true}
@@ -102,7 +131,26 @@ Se Anna e Luca aggiungono un libro nello stesso momento, `lastTitle` è condivis
 <details>
 <summary>File completi</summary>
 
-`book/Book.java`
+`TimeConfiguration.java`
+
+```java
+package it.esempio.libri;
+
+import java.time.Clock;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+@Configuration
+class TimeConfiguration {
+
+    @Bean
+    Clock clock() {
+        return Clock.systemUTC();
+    }
+}
+```
+
+`book/Book.java` — cambia: il campo `addedAt`
 
 ```java
 package it.esempio.libri.book;
@@ -116,7 +164,7 @@ record Book(@Id String id, String title, Integer year, Instant addedAt) {
 }
 ```
 
-`book/BookResponse.java`
+`book/BookResponse.java` — cambia: il campo `addedAt`
 
 ```java
 package it.esempio.libri.book;
@@ -131,7 +179,7 @@ record BookResponse(String id, String title, Integer year, Instant addedAt) {
 }
 ```
 
-`book/BookService.java`
+`book/BookService.java` — cambia: `clock` nel costruttore e in `add` (`delete` è del passo 16)
 
 ```java
 package it.esempio.libri.book;
@@ -182,7 +230,7 @@ class BookService {
 }
 ```
 
-`book/BookServiceTest.java`
+`book/BookServiceTest.java` — cambia: `Clock.fixed` nel costruttore e il test sull'ora
 
 ```java
 package it.esempio.libri.book;
@@ -243,7 +291,7 @@ class BookServiceTest {
 }
 ```
 
-`book/BookApiTest.java`
+`book/BookApiTest.java` — cambia: `null` per il campo nuovo, e i due test del passo 16
 
 ```java
 package it.esempio.libri.book;
@@ -366,7 +414,6 @@ class SampleBooks implements ApplicationRunner {
 - `@Component`: bean generico, per le classi che non sono né service, né repository, né controller.
 - `@Profile("dev")`: crealo **solo** se il profilo `dev` è attivo. Altrimenti è come se la classe non esistesse.
 - `ApplicationRunner`: il metodo `run` viene eseguito una volta, appena il programma è pronto.
-- `@Override`: è di Java, non di Spring. Dice "questo metodo era già dichiarato nell'interfaccia", e se sbagli il nome il compilatore ti avvisa.
 
 ### I log
 
@@ -396,7 +443,44 @@ logging:
 <details>
 <summary>File completi</summary>
 
-`book/BookService.java`
+`book/SampleBooks.java`
+
+```java
+package it.esempio.libri.book;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.ApplicationArguments;
+import org.springframework.boot.ApplicationRunner;
+import org.springframework.context.annotation.Profile;
+import org.springframework.stereotype.Component;
+
+@Component
+@Profile("dev")
+class SampleBooks implements ApplicationRunner {
+
+    private static final Logger log = LoggerFactory.getLogger(SampleBooks.class);
+
+    private final BookService service;
+
+    SampleBooks(BookService service) {
+        this.service = service;
+    }
+
+    @Override
+    public void run(ApplicationArguments arguments) {
+        if (service.count() > 0) {
+            log.info("Ci sono già dei libri: non aggiungo esempi");
+            return;
+        }
+        service.add(new AddBookRequest("Dune", 1965));
+        service.add(new AddBookRequest("Emma", 1815));
+        log.info("Aggiunti i libri di esempio");
+    }
+}
+```
+
+`book/BookService.java` — cambia: il `log`, usato in `add`
 
 ```java
 package it.esempio.libri.book;
@@ -523,6 +607,38 @@ Il vantaggio: per aggiungere un avviso via SMS basterà scrivere una nuova class
 <details>
 <summary>File completi</summary>
 
+`book/BookNotifier.java`
+
+```java
+package it.esempio.libri.book;
+
+interface BookNotifier {
+
+    void bookAdded(Book book);
+}
+```
+
+`book/EmailNotifier.java`
+
+```java
+package it.esempio.libri.book;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Component;
+
+@Component
+class EmailNotifier implements BookNotifier {
+
+    private static final Logger log = LoggerFactory.getLogger(EmailNotifier.class);
+
+    @Override
+    public void bookAdded(Book book) {
+        log.info("Email simulata: è arrivato {}", book.title());
+    }
+}
+```
+
 `book/NoticeBoardNotifier.java`
 
 ```java
@@ -544,7 +660,7 @@ class NoticeBoardNotifier implements BookNotifier {
 }
 ```
 
-`book/BookService.java`
+`book/BookService.java` — cambia: `notifiers` nel costruttore e in `add`
 
 ```java
 package it.esempio.libri.book;
@@ -608,7 +724,7 @@ class BookService {
 }
 ```
 
-`book/BookServiceTest.java`
+`book/BookServiceTest.java` — cambia: `List.of()` nel costruttore: nessuno da avvisare
 
 ```java
 package it.esempio.libri.book;
@@ -681,6 +797,11 @@ class BookServiceTest {
 
 **Il problema.** Anna e Luca aprono lo stesso libro. Anna corregge il titolo e salva. Luca, che ha ancora davanti la versione vecchia, cambia l'anno e salva. **La correzione di Anna è sparita**, e nessuno se n'è accorto.
 
+    Anna                      Database                    Luca
+    legge "Dun", 1965   <--   "Dun", 1965         -->     legge "Dun", 1965
+    salva "Dune", 1965  -->   "Dune", 1965
+                              "Dun", 1966         <--     salva "Dun", 1966
+
 **L'idea.** Ogni libro ha un numero di versione che aumenta a ogni modifica. Chi modifica dice da quale versione è partito. Se nel frattempo è cambiata, la modifica viene rifiutata. Si chiama **blocco ottimistico**.
 
 ```java
@@ -690,6 +811,8 @@ record Book(@Id String id, String title, Integer year, Instant addedAt, @Version
 ```
 
 `@Version`: il numero lo gestisce Spring Data. A ogni salvataggio controlla che sia ancora quello nel database, e lo aumenta.
+
+Nell'esempio Anna e Luca partono dalla versione 0. Anna salva e la versione diventa 1; Luca salva dicendo ancora 0, e viene fermato.
 
 Per modificare si usa `PUT`, che sostituisce i dati di un libro esistente:
 
@@ -726,6 +849,21 @@ Un'altra novità: il controllo del titolo serve sia ad `add` sia a `update`. Inv
 <details>
 <summary>File completi</summary>
 
+`book/Book.java`
+
+```java
+package it.esempio.libri.book;
+
+import java.time.Instant;
+import org.springframework.data.annotation.Id;
+import org.springframework.data.annotation.Version;
+import org.springframework.data.mongodb.core.mapping.Document;
+
+@Document("books")
+record Book(@Id String id, String title, Integer year, Instant addedAt, @Version Long version) {
+}
+```
+
 `book/UpdateBookRequest.java`
 
 ```java
@@ -742,7 +880,7 @@ record UpdateBookRequest(
 }
 ```
 
-`book/BookResponse.java`
+`book/BookResponse.java` — cambia: il campo `version`
 
 ```java
 package it.esempio.libri.book;
@@ -758,7 +896,7 @@ record BookResponse(String id, String title, Integer year, Instant addedAt, Long
 }
 ```
 
-`book/BookService.java`
+`book/BookService.java` — cambia: nuovi `update` e `validTitle`
 
 ```java
 package it.esempio.libri.book;
@@ -834,7 +972,7 @@ class BookService {
 }
 ```
 
-`book/BookController.java`
+`book/BookController.java` — cambia: nuovo `update`
 
 ```java
 package it.esempio.libri.book;
@@ -899,7 +1037,7 @@ class BookController {
 }
 ```
 
-`book/BookExceptionHandler.java`
+`book/BookExceptionHandler.java` — cambia: nuovo `changedByOthers`
 
 ```java
 package it.esempio.libri.book;
@@ -942,7 +1080,7 @@ class BookExceptionHandler {
 }
 ```
 
-`book/BookApiTest.java`
+`book/BookApiTest.java` — cambia: nuovo `rejectsAnUpdateBasedOnAnOldVersion`
 
 ```java
 package it.esempio.libri.book;
@@ -1083,7 +1221,7 @@ Se il libro c'è già arriva `DuplicateKeyException`, che diventa anch'essa un `
 <details>
 <summary>File completi</summary>
 
-`book/Book.java`
+`book/Book.java` — cambia: l'etichetta `@CompoundIndex`
 
 ```java
 package it.esempio.libri.book;
@@ -1100,7 +1238,7 @@ record Book(@Id String id, String title, Integer year, Instant addedAt, @Version
 }
 ```
 
-`book/BookExceptionHandler.java`
+`book/BookExceptionHandler.java` — cambia: nuovo `duplicate`
 
 ```java
 package it.esempio.libri.book;
@@ -1225,7 +1363,7 @@ Nel controller basta chiedere un `Pageable`, e Spring lo costruisce leggendo l'i
 @GetMapping
 PagedModel<BookResponse> search(
         @RequestParam(defaultValue = "") String title,
-        @PageableDefault(size = 20, sort = "title") Pageable pageable) {
+        @PageableDefault(size = 20, sort = {"title", "id"}) Pageable pageable) {
     return new PagedModel<>(service.search(title, pageable).map(BookResponse::from));
 }
 ```
@@ -1252,9 +1390,9 @@ return new PagedModel<>(responses);
 
 `@PageableDefault` dice cosa usare se chi chiama non specifica nulla. Se la scrivi, indica anche `size`: senza, vale 10 e non i 20 che Spring usa quando l'etichetta non c'è.
 
-**Perché serve un ordine?** Senza, MongoDB non garantisce in che ordine arrivano i libri: tra una pagina e l'altra uno potrebbe comparire due volte e un altro mai. Se due libri possono avere lo stesso titolo, serve un secondo criterio che non si ripete mai, come l'id: `sort = {"title", "id"}`.
+**Perché serve un ordine?** Senza, MongoDB non garantisce in che ordine arrivano i libri: tra una pagina e l'altra uno potrebbe comparire due volte e un altro mai. E due libri possono avere lo stesso titolo e anni diversi: per questo c'è un secondo criterio, che non si ripete mai, l'id.
 
-**Un limite è necessario**, altrimenti qualcuno chiederà pagine da un milione:
+**Abbassa il limite.** Spring accetta pagine fino a 2000 elementi, troppi per un elenco da mostrare:
 
 ```yaml
 spring:
@@ -1267,7 +1405,7 @@ spring:
 <details>
 <summary>File completi</summary>
 
-`book/BookRepository.java`
+`book/BookRepository.java` — cambia: `search` ora lavora a pagine
 
 ```java
 package it.esempio.libri.book;
@@ -1282,7 +1420,7 @@ interface BookRepository extends MongoRepository<Book, String> {
 }
 ```
 
-`book/BookService.java`
+`book/BookService.java` — cambia: `search`
 
 ```java
 package it.esempio.libri.book;
@@ -1360,7 +1498,7 @@ class BookService {
 }
 ```
 
-`book/BookController.java`
+`book/BookController.java` — cambia: `search`
 
 ```java
 package it.esempio.libri.book;
@@ -1400,7 +1538,7 @@ class BookController {
     @GetMapping
     PagedModel<BookResponse> search(
             @RequestParam(defaultValue = "") String title,
-            @PageableDefault(size = 20, sort = "title") Pageable pageable) {
+            @PageableDefault(size = 20, sort = {"title", "id"}) Pageable pageable) {
         return new PagedModel<>(service.search(title, pageable).map(BookResponse::from));
     }
 
@@ -1468,6 +1606,13 @@ La prima pagina è la **0**.
 
 Chi ha fatto la richiesta ha ricevuto un errore, eppure metà del lavoro è rimasta. Se riprova, fallisce subito perché Dune c'è già.
 
+I libri arrivano in un oggetto nuovo, `ImportBooksRequest`. `List<@Valid AddBookRequest>` significa "controlla anche ogni libro della lista":
+
+```java
+record ImportBooksRequest(@NotEmpty(message = "Serve almeno un libro") List<@Valid AddBookRequest> books) {
+}
+```
+
 **L'idea.** Una **transazione**: più operazioni che valgono come una sola. O riescono tutte, o si annullano tutte.
 
 ```java
@@ -1499,6 +1644,12 @@ Ora, con gli stessi tre libri:
     importazione: 409
     libri salvati: 0
 
+**Anche i test hanno bisogno di un replica set.** In `BookApiTest` il MongoDB temporaneo si crea così:
+
+```java
+static MongoDBContainer mongo = new MongoDBContainer("mongo:8.0.40").withReplicaSet();
+```
+
 ### Come fa un'etichetta a fare tutto questo?
 
 `@Transactional` da sola non fa nulla, come tutte le etichette. All'avvio Spring la vede e **mette un oggetto davanti** al tuo service, chiamato **proxy**. Chi ha chiesto un `BookService` riceve in realtà il proxy:
@@ -1521,6 +1672,26 @@ E un limite: la transazione riguarda **un solo database**. Tra due servizi diver
 <details>
 <summary>File completi</summary>
 
+`TransactionConfiguration.java`
+
+```java
+package it.esempio.libri;
+
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.data.mongodb.MongoDatabaseFactory;
+import org.springframework.data.mongodb.MongoTransactionManager;
+
+@Configuration
+class TransactionConfiguration {
+
+    @Bean
+    MongoTransactionManager transactionManager(MongoDatabaseFactory databaseFactory) {
+        return new MongoTransactionManager(databaseFactory);
+    }
+}
+```
+
 `book/ImportBooksRequest.java`
 
 ```java
@@ -1530,11 +1701,11 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotEmpty;
 import java.util.List;
 
-record ImportBooksRequest(@NotEmpty List<@Valid AddBookRequest> books) {
+record ImportBooksRequest(@NotEmpty(message = "Serve almeno un libro") List<@Valid AddBookRequest> books) {
 }
 ```
 
-`book/BookService.java`
+`book/BookService.java` — cambia: nuovo `addAll`
 
 ```java
 package it.esempio.libri.book;
@@ -1620,7 +1791,7 @@ class BookService {
 }
 ```
 
-`book/BookController.java`
+`book/BookController.java` — cambia: nuovo `addAll`
 
 ```java
 package it.esempio.libri.book;
@@ -1669,7 +1840,7 @@ class BookController {
     @GetMapping
     PagedModel<BookResponse> search(
             @RequestParam(defaultValue = "") String title,
-            @PageableDefault(size = 20, sort = "title") Pageable pageable) {
+            @PageableDefault(size = 20, sort = {"title", "id"}) Pageable pageable) {
         return new PagedModel<>(service.search(title, pageable).map(BookResponse::from));
     }
 
@@ -1696,7 +1867,7 @@ class BookController {
 }
 ```
 
-`book/BookApiTest.java`
+`book/BookApiTest.java` — cambia: `withReplicaSet()` e il test sull'importazione
 
 ```java
 package it.esempio.libri.book;
@@ -1803,8 +1974,6 @@ class BookApiTest {
 
 </details>
 
-In `ImportBooksRequest`, `List<@Valid AddBookRequest>` significa "controlla anche ogni libro della lista".
-
 **Prova:** svuota i libri, poi:
 
 ```bash
@@ -1814,7 +1983,7 @@ curl -i http://localhost:8080/books/import \
 curl http://localhost:8080/books/count
 ```
 
-Poi togli `@Transactional`, riavvia e ripeti: i libri salvati diventano 2.
+Poi togli `@Transactional`, riavvia, svuota i libri e ripeti: i libri salvati diventano 2. **Rimetti `@Transactional`** prima di continuare.
 
 Se vedi `Transaction numbers are only allowed on a replica set member`, il tuo MongoDB non è un replica set: rifai la [preparazione](#preparazione).
 
@@ -1871,7 +2040,38 @@ Questi eventi vivono **dentro** un programma: se si spegne nel momento sbagliato
 <details>
 <summary>File completi</summary>
 
-`book/NoticeBoardNotifier.java`
+`book/BookAdded.java`
+
+```java
+package it.esempio.libri.book;
+
+record BookAdded(String bookId, String title) {
+}
+```
+
+`book/EmailNotifier.java`
+
+```java
+package it.esempio.libri.book;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.event.TransactionalEventListener;
+
+@Component
+class EmailNotifier {
+
+    private static final Logger log = LoggerFactory.getLogger(EmailNotifier.class);
+
+    @TransactionalEventListener
+    void bookAdded(BookAdded event) {
+        log.info("Email simulata: è arrivato {}", event.title());
+    }
+}
+```
+
+`book/NoticeBoardNotifier.java` — cambia: ascolta un evento, senza interfaccia
 
 ```java
 package it.esempio.libri.book;
@@ -1893,7 +2093,7 @@ class NoticeBoardNotifier {
 }
 ```
 
-`book/BookService.java`
+`book/BookService.java` — cambia: `events` al posto di `notifiers`; `@Transactional` su `add`
 
 ```java
 package it.esempio.libri.book;
@@ -1981,7 +2181,7 @@ class BookService {
 }
 ```
 
-`book/BookServiceTest.java`
+`book/BookServiceTest.java` — cambia: `event -> { }`: un annuncio che nessuno ascolta
 
 ```java
 package it.esempio.libri.book;
@@ -2080,16 +2280,64 @@ class BookReport {
 }
 ```
 
-`fixedDelayString` è la pausa tra la fine di un'esecuzione e l'inizio della successiva. Il valore viene da `application.yaml`:
+`fixedDelayString` è la pausa tra la fine di un'esecuzione e l'inizio della successiva. Il valore viene da `application.yaml`. Aggiungi la riga **sotto `books:`, che c'è già**: se lo scrivi due volte il programma non parte, con l'errore `found duplicate key books`.
 
 ```yaml
 books:
+  max-title-length: ${MAX_TITLE_LENGTH:50}
   report-interval: ${REPORT_INTERVAL:PT1M}
 ```
 
 `PT1M` è il formato standard delle durate: un minuto. `PT10S` sono dieci secondi. Per orari precisi c'è `cron`: `@Scheduled(cron = "0 0 3 * * *")` significa ogni notte alle 3.
 
 **Attenzione:** se il programma gira in tre copie, il lavoro parte **tre volte**. Per un log va bene, per l'invio di una fattura no.
+
+<details>
+<summary>File completi</summary>
+
+`SchedulingConfiguration.java`
+
+```java
+package it.esempio.libri;
+
+import org.springframework.context.annotation.Configuration;
+import org.springframework.scheduling.annotation.EnableScheduling;
+
+@Configuration
+@EnableScheduling
+class SchedulingConfiguration {
+}
+```
+
+`book/BookReport.java`
+
+```java
+package it.esempio.libri.book;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+
+@Component
+class BookReport {
+
+    private static final Logger log = LoggerFactory.getLogger(BookReport.class);
+
+    private final BookService service;
+
+    BookReport(BookService service) {
+        this.service = service;
+    }
+
+    @Scheduled(fixedDelayString = "${books.report-interval}")
+    void logHowManyBooks() {
+        log.info("Libri salvati: {}", service.count());
+    }
+}
+```
+
+</details>
 
 **Prova:** `REPORT_INTERVAL=PT5S ./mvnw spring-boot:run`
 
@@ -2144,6 +2392,29 @@ public class RatingClient {
 
 Le classi usate da altri package sono `public`, le altre no.
 
+**Il controller** offre il voto a chi usa la nostra API: legge il titolo dal nostro database, poi chiede il voto all'altro servizio.
+
+```java
+@GetMapping("/{id}/rating")
+Rating rating(@PathVariable String id) {
+    return ratings.findByTitle(service.findById(id).title());
+}
+```
+
+    GET /books/6b32.../rating
+            |
+    BookController --> BookService --> MongoDB            "Dune"
+            |
+            +--------> RatingClient --> servizio dei voti  {"stars": 5}
+                            |
+                            | spento, lento o con un errore
+                            v
+                  RatingUnavailableException
+                            |
+                  BookExceptionHandler --> 503
+
+`503` significa "servizio non disponibile": il libro c'è e la richiesta è giusta, manca chi conosce il voto.
+
 **Il tempo massimo**, che è la parte più importante:
 
 ```yaml
@@ -2159,10 +2430,42 @@ ratings:
 
 Senza un limite, se l'altro servizio non risponde le nostre richieste restano appese. Si accumulano, e alla fine si blocca **anche il nostro**. È così che un guasto si propaga da un servizio all'altro.
 
-L'errore diventa `503`, "servizio non disponibile".
-
 <details>
 <summary>File completi</summary>
+
+`rating/RatingClient.java`
+
+```java
+package it.esempio.libri.rating;
+
+import org.springframework.stereotype.Component;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
+
+@Component
+public class RatingClient {
+
+    private final RestClient client;
+
+    RatingClient(RestClient.Builder builder, RatingProperties properties) {
+        this.client = builder.baseUrl(properties.url()).build();
+    }
+
+    public Rating findByTitle(String title) {
+        try {
+            return client.get()
+                    .uri("/{title}.json", title)
+                    .retrieve()
+                    .body(Rating.class);
+        } catch (HttpClientErrorException.NotFound error) {
+            return new Rating(null);
+        } catch (RestClientException error) {
+            throw new RatingUnavailableException(error);
+        }
+    }
+}
+```
 
 `rating/Rating.java`
 
@@ -2202,7 +2505,7 @@ public class RatingUnavailableException extends RuntimeException {
 }
 ```
 
-`book/BookController.java`
+`book/BookController.java` — cambia: `ratings` nel costruttore e nuovo `rating`
 
 ```java
 package it.esempio.libri.book;
@@ -2255,7 +2558,7 @@ class BookController {
     @GetMapping
     PagedModel<BookResponse> search(
             @RequestParam(defaultValue = "") String title,
-            @PageableDefault(size = 20, sort = "title") Pageable pageable) {
+            @PageableDefault(size = 20, sort = {"title", "id"}) Pageable pageable) {
         return new PagedModel<>(service.search(title, pageable).map(BookResponse::from));
     }
 
@@ -2287,7 +2590,7 @@ class BookController {
 }
 ```
 
-`book/BookExceptionHandler.java`
+`book/BookExceptionHandler.java` — cambia: nuovo `ratingUnavailable`
 
 ```java
 package it.esempio.libri.book;
@@ -2380,7 +2683,7 @@ echo '{"stars": 5}' > ~/Desktop/voti/Dune.json
 jwebserver -p 8090 -d ~/Desktop/voti
 ```
 
-In un altro terminale, con l'id di Dune:
+In un altro terminale, con l'id di Dune (se non c'è, aggiungilo):
 
 ```bash
 curl http://localhost:8080/books/ID-DEL-LIBRO/rating
@@ -2419,7 +2722,7 @@ Due parole da distinguere:
 </dependency>
 ```
 
-Riavvia **senza scrivere altro**: ogni richiesta risponde `401`, anche le letture. Spring Security parte dalla posizione più prudente, tutto chiuso, e apri tu ciò che serve.
+Riavvia **senza scrivere altro**: con `curl` ogni richiesta risponde `401`, anche le letture. Il browser invece viene mandato a una pagina di accesso, preparata da Spring. Spring Security parte dalla posizione più prudente, tutto chiuso, e apri tu ciò che serve.
 
 ```java
 @Configuration
@@ -2480,7 +2783,39 @@ In `BookApiTest` un'etichetta finge l'accesso: `@WithMockUser(roles = "LIBRARIAN
 <details>
 <summary>File completi</summary>
 
-`book/BookApiTest.java`
+`SecurityConfiguration.java`
+
+```java
+package it.esempio.libri;
+
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.config.Customizer;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.web.SecurityFilterChain;
+
+@Configuration
+class SecurityConfiguration {
+
+    @Bean
+    SecurityFilterChain securityFilterChain(HttpSecurity http) {
+        return http
+                .authorizeHttpRequests(requests -> requests
+                        .requestMatchers(HttpMethod.GET, "/books/**").permitAll()
+                        .requestMatchers("/books/**").hasRole("LIBRARIAN")
+                        .anyRequest().authenticated())
+                .httpBasic(Customizer.withDefaults())
+                .sessionManagement(session -> session
+                        .sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .csrf(csrf -> csrf.disable())
+                .build();
+    }
+}
+```
+
+`book/BookApiTest.java` — cambia: le etichette sugli utenti e i due test su `401` e `403`
 
 ```java
 package it.esempio.libri.book;
@@ -2633,7 +2968,7 @@ books:
 
 </details>
 
-**Prova**, con la password letta nei log:
+**Prova:** svuota i libri, poi lancia i due comandi, con la password letta nei log al posto di `PASSWORD`. L'opzione `-u nome:password` di `curl` è l'accesso:
 
 ```bash
 curl -i http://localhost:8080/books \
@@ -2655,7 +2990,7 @@ La prima risponde `401`, la seconda `201`.
 | Etichetta | Accende | Per provare |
 |---|---|---|
 | nessuna | Niente Spring | Regole del service |
-| `@WebMvcTest` | Controller, errori, sicurezza | Risposte HTTP |
+| `@WebMvcTest` | Controller e gestione degli errori | Risposte HTTP |
 | `@DataMongoTest` | Repository | Ricerche sul database |
 | `@RestClientTest` | Client HTTP, con un server finto | Chiamate ad altri servizi |
 | `@SpringBootTest` | Tutto | Che i pezzi stiano insieme |
@@ -2715,7 +3050,9 @@ class BookControllerTest {
 }
 ```
 
-`@MockitoBean` mette nel contesto di Spring un service finto. È il `mock` del passo 14, ma consegnato da Spring al controller.
+`@MockitoBean` mette tra i bean di Spring un service finto. È il `mock` del passo 14, ma consegnato da Spring al controller.
+
+**Attenzione: qui le nostre regole di accesso non valgono.** `@WebMvcTest` accende la sicurezza predefinita di Spring, ma non carica `SecurityConfiguration`: un utente senza ruolo riuscirebbe a cancellare un libro. Le regole si provano in `BookApiTest`, oppure rendendo `SecurityConfiguration` `public` e aggiungendo `@Import(SecurityConfiguration.class)` alla classe di test: così la stessa richiesta riceve `403`.
 
 **Solo il repository**, con un MongoDB vero, perché vogliamo sapere se la ricerca funziona davvero:
 
@@ -2835,7 +3172,13 @@ management:
 | `/actuator/health` | Se il programma sta bene |
 | `/actuator/metrics` | Quante richieste, quanto tempo, quanta memoria |
 
-`health` è aperto a tutti, perché lo interrogano Docker e Kubernetes. `metrics` richiede l'accesso. **Esponi solo ciò che serve**: alcuni di questi indirizzi rivelano dettagli interni.
+`health` deve essere aperto a tutti, perché lo interrogano Docker e Kubernetes. In `SecurityConfiguration` serve quindi una regola in più, **prima** di `anyRequest()`:
+
+```java
+.requestMatchers("/actuator/health").permitAll()
+```
+
+`metrics` invece richiede l'accesso. **Esponi solo ciò che serve**: alcuni di questi indirizzi rivelano dettagli interni.
 
 <details>
 <summary>File completi</summary>
@@ -2976,97 +3319,6 @@ Rispondi **a voce o per iscritto prima** di aprire le soluzioni. Se una non ti v
 
 </details>
 
-## La mappa di Spring
-
-Gli elementi principali, con il passo in cui li trovi. I passi da 1 a 16 sono nella [prima guida](spring-boot.md).
-
-### Creare e collegare gli oggetti
-
-| Elemento | A cosa serve | Passo |
-|---|---|---|
-| `@SpringBootApplication` | Punto di partenza | 4 |
-| `@Service`, `@Repository`, `@Component` | Crea un bean da una classe nostra | 3, 18 |
-| `@Configuration`, `@Bean` | Crea un bean da una classe non nostra | 17 |
-| `@Primary`, `@Qualifier` | Sceglie tra più bean | 19 |
-| `@Profile` | Crea il bean solo in certi ambienti | 18 |
-| `ApplicationRunner` | Esegue qualcosa all'avvio | 18 |
-| `@ConfigurationProperties`, `@ConfigurationPropertiesScan` | Legge la configurazione | 13 |
-| `@ConditionalOn...` | Come decide l'autoconfigurazione | 29 |
-
-### Web
-
-| Elemento | A cosa serve | Passo |
-|---|---|---|
-| `@RestController`, `@RequestMapping` | Risponde alle richieste | 4, 8 |
-| `@GetMapping`, `@PostMapping`, `@PutMapping`, `@DeleteMapping` | Quale richiesta | 4, 16, 20 |
-| `@RequestBody`, `@PathVariable`, `@RequestParam` | Legge i dati della richiesta | 4, 10 |
-| `@ResponseStatus`, `ResponseEntity` | Decide la risposta | 4, 12 |
-| `@Valid`, `@NotBlank`, `@Positive`, `@NotNull`, `@NotEmpty` | Controlla i dati | 11, 20, 23 |
-| `@RestControllerAdvice`, `@ExceptionHandler`, `ProblemDetail` | Gestisce gli errori | 12 |
-| `RestClient` | Chiama altri servizi | 26 |
-
-### Dati
-
-| Elemento | A cosa serve | Passo |
-|---|---|---|
-| `MongoRepository`, `findBy...` | Legge e scrive | 9, 10 |
-| `@Document`, `@Id` | Descrive ciò che si salva | 9 |
-| `@Version` | Impedisce di sovrascrivere modifiche altrui | 20 |
-| `@CompoundIndex` | Impedisce i doppioni | 21 |
-| `Pageable`, `Page` | Un pezzo alla volta | 22 |
-| `@Transactional` | O tutto o niente | 23 |
-
-### Lavori, eventi, sicurezza, controllo
-
-| Elemento | A cosa serve | Passo |
-|---|---|---|
-| `ApplicationEventPublisher`, `@EventListener`, `@TransactionalEventListener` | Annunciare fatti | 24 |
-| `@EnableScheduling`, `@Scheduled` | Lavori ripetuti | 25 |
-| `SecurityFilterChain` | Chi può fare cosa | 27 |
-| `Logger` | Scrivere cosa succede | 18 |
-| Actuator | Stato di salute e misure | 29 |
-
-### Test
-
-| Elemento | A cosa serve | Passo |
-|---|---|---|
-| `@Test`, `@BeforeEach`, `mock` | Test senza Spring | 14 |
-| `@SpringBootTest`, `@ServiceConnection` | Test di tutto, con un database vero | 14 |
-| `@WebMvcTest`, `@DataMongoTest`, `@RestClientTest` | Test di una parte | 28 |
-| `@MockitoBean` | Un bean finto | 28 |
-| `@WithMockUser` | Finge l'accesso | 27 |
-
-### Altri che potresti incontrare
-
-Non li abbiamo usati, ma nel codice di un'azienda si vedono. Basta riconoscerli:
-
-| Elemento | Significato |
-|---|---|
-| `@Autowired` su un campo | Modo più vecchio di ricevere un bean. Meglio il costruttore |
-| `@Value("${nome}")` | Legge una sola impostazione. Se sono di più, meglio `@ConfigurationProperties` |
-| `@PostConstruct`, `@PreDestroy` | Eseguono un metodo dopo la creazione del bean, o prima dello spegnimento |
-| `@Scope` | Cambia quanti oggetti crea Spring. Quasi sempre va bene uno solo |
-| `@PatchMapping` | Modifica solo alcuni campi |
-| `@RequestHeader` | Legge un'intestazione della richiesta |
-| `@Query` | Scrive a mano una ricerca, quando il nome del metodo sarebbe troppo lungo |
-| `MongoTemplate` | Operazioni su MongoDB che un repository non copre |
-| `@CreatedDate`, `@LastModifiedDate` | Date riempite da sole. Vanno accese con `@EnableMongoAuditing` |
-| `@Async` | Esegue il metodo in parallelo, senza far aspettare chi chiama. Va accesa con `@EnableAsync` |
-| `@Cacheable` | Ricorda il risultato di un metodo. Va accesa con `@EnableCaching` |
-| `@PreAuthorize` | Regola di sicurezza sopra un singolo metodo. Va accesa con `@EnableMethodSecurity` |
-| `@Entity`, `JpaRepository` | Gli equivalenti di `@Document` e `MongoRepository` per i database SQL: molto comuni in azienda |
-| `@Controller` | Come `@RestController`, ma per restituire pagine HTML |
-| `@Import` | Aggiunge una classe di configurazione, spesso nei test |
-
-### Ciò che impareremo nel progetto
-
-Questi argomenti hanno senso solo con più servizi. Avranno la loro parte di guida quando ci arriveremo:
-
-| Argomento | Fase |
-|---|---|
-| Login con Keycloak, JWT, gateway | 2 |
-| Riprovare e isolare i guasti tra servizi | 3 |
-| Messaggi con RabbitMQ, outbox, saga | 4 |
-| Tracing e raccolta delle metriche | 5 |
-
 Quando hai finito con il progetto di prova: `docker rm -f libri-mongo`.
+
+Per ritrovare un'annotazione o un errore c'è la [guida di riferimento](spring-boot-riferimento.md).

@@ -11,13 +11,13 @@ Indice:
 7. [Annullare e risolvere problemi](#7-annullare-e-risolvere-problemi)
 8. [Diario del progetto](#8-diario-del-progetto)
 
-Nei comandi, le parole in MAIUSCOLO vanno sostituite con il tuo valore.
+Nei comandi, le parole in MAIUSCOLO vanno sostituite con il tuo valore. Vanno lanciati dalla cartella del progetto, `collezionisti`: fuori da lì Git risponde `not a git repository`.
 
 ## 1. A cosa servono
 
 **Git** è un programma che gira sul tuo Mac e conserva la storia del progetto. Permette di sapere chi ha cambiato cosa, quando e perché, di tornare indietro e di lavorare a più modifiche senza mescolarle.
 
-**GitHub** è un sito che ospita una copia online del repository e aggiunge gli strumenti per collaborare: issue, pull request e controlli automatici.
+**GitHub** è un sito che ospita una copia online del progetto e aggiunge gli strumenti per collaborare: issue, pull request e controlli automatici.
 
 **gh** è il programma ufficiale per usare GitHub dal terminale. Tutto ciò che fa si può fare anche dal sito.
 
@@ -85,7 +85,7 @@ Unisce il lavoro di un branch in un altro. Nel progetto lo facciamo tramite pull
 
 ### .gitignore
 
-Elenca i file che Git deve ignorare: segreti (`.env`), file generati (`target/`, `node_modules/`), impostazioni personali. Vale solo per i file non ancora tracciati: se un file è già in un commit, aggiungerlo qui non basta.
+Elenca i file che Git deve ignorare: segreti (`.env`), file generati (`target/`, `node_modules/`), impostazioni personali. Vale solo per i file non ancora **tracciati**, cioè mai aggiunti a Git. Se un file lo è già, scrivilo in `.gitignore` e lancia `git rm --cached FILE`: Git smette di seguirlo, ma il file resta sul Mac. Se conteneva una password, vedi [Ho pubblicato un segreto](#ho-pubblicato-un-segreto).
 
 ## 3. Issue, branch e pull request
 
@@ -136,7 +136,7 @@ Il nome significa "richiesta di *pull*": chiedi al progetto principale di "tirar
 
 Se dopo l'apertura fai altri commit nello stesso branch e li carichi con `git push`, la pull request si aggiorna da sola. Non serve aprirne un'altra.
 
-**Chi la controlla se lavori da solo?** GitHub non permette di approvare le proprie pull request, ma il merge resta possibile perché non abbiamo reso obbligatoria l'approvazione. Sono obbligatori invece [i test verdi](github-actions.md#6-bloccare-il-merge-se-è-rosso). Rileggere tutte le differenze in una pagina diversa dall'editor fa comunque trovare molti errori. In più c'è la CI, e ci sarà il revisore di Claude.
+**Chi la controlla se lavori da solo?** Nessuno deve approvarla, ma [i test verdi sono obbligatori](github-actions.md#6-bloccare-il-merge-se-è-rosso). Rileggere tutte le differenze in una pagina diversa dall'editor fa comunque trovare molti errori.
 
 ### Come si collegano
 
@@ -157,6 +157,37 @@ Supponiamo che il branch abbia i commit C e D:
 **Consigliato qui: squash.** Nel branch puoi fare commit piccoli e disordinati, mentre `main` riceve un commit pulito per ogni pull request.
 
 ## 4. Il giro completo, passo per passo
+
+### La prima volta
+
+Serve [Homebrew](preparazione-mac.md#2-homebrew). Installa `gh`, collega il tuo account e scarica il progetto:
+
+```bash
+brew install gh
+gh auth login
+git config --global user.name "NOME"
+git config --global user.email "$(gh api user --jq '"\(.id)+\(.login)@users.noreply.github.com"')"
+cd ~/Desktop
+gh repo clone MarcPic/collezionisti
+cd collezionisti
+git status
+```
+
+- `gh auth login` fa alcune domande: scegli GitHub.com, HTTPS e il browser.
+- Nome ed email compaiono in ogni commit, e il repository è pubblico. Per non mostrare la tua email si usa l'indirizzo "noreply" di GitHub: il comando tra `$(...)` chiede i dati del tuo account e lo compone.
+- `clone` crea la cartella `collezionisti` con tutta la storia. Alla fine deve comparire `On branch main`.
+
+### Ogni modifica
+
+    Sul Mac                              Su GitHub
+    gh issue create            -->       issue aperta
+    gh issue develop           <--       branch collegato alla issue
+    modifiche e git commit
+    git push                   -->       branch aggiornato
+    gh pr create               -->       pull request, partono i test
+    gh pr checks --watch       <--       test verdi
+    gh pr merge                -->       main aggiornato, issue chiusa
+    main aggiornato            <--
 
 Esempio con la issue 1. Cambia numero, nomi e testi.
 
@@ -186,6 +217,8 @@ git status
 git diff
 ```
 
+Se il testo è lungo, `git diff` lo apre in un visualizzatore: scorri con le frecce ed esci con `q`.
+
 **5. Salva con un commit.** Puoi ripetere i passi 4 e 5 quante volte vuoi.
 
 ```bash
@@ -194,10 +227,10 @@ git diff --staged
 git commit -m "Aggiunge le guide del progetto"
 ```
 
-**6. Carica il branch su GitHub.**
+**6. Carica il branch su GitHub.** Se lo hai creato con `git switch -c` e non con `gh issue develop`, la prima volta serve `git push -u origin HEAD`.
 
 ```bash
-git push -u origin HEAD
+git push
 ```
 
 **7. Apri la pull request.**
@@ -212,16 +245,20 @@ gh pr create --title "Aggiunge le guide del progetto" --body "Closes #1"
 gh pr view --web
 ```
 
-**9. Aspetta che i test siano verdi, poi unisci e fai pulizia.** `gh pr checks --watch` mostra a che punto sono: finché non passano, GitHub rifiuta il merge. Il comando qui sotto unisce la pull request, elimina il branch online e quello locale e ti riporta su `main`.
+**9. Aspetta che i test siano verdi.** Finché non passano, GitHub rifiuta il merge. Se uno è rosso: [cosa fare](github-actions.md#5-leggere-il-risultato).
+
+```bash
+gh pr checks --watch
+```
+
+**10. Unisci e fai pulizia.** Il primo comando unisce la pull request, elimina il branch online e quello locale e ti riporta su `main` aggiornato. Il secondo toglie dal Mac il ricordo del branch eliminato online ([perché serve](#a-cosa-serve---prune)).
 
 ```bash
 gh pr merge --squash --delete-branch
 git fetch --prune
 ```
 
-Il secondo comando toglie dal Mac il ricordo del branch appena eliminato online ([perché serve](#a-cosa-serve---prune)).
-
-**10. Controlla.** La issue deve risultare chiusa e la modifica deve comparire nella storia.
+**11. Controlla.** La issue deve risultare chiusa e la modifica deve comparire nella storia.
 
 ```bash
 git status
@@ -314,7 +351,7 @@ Usa `--amend` solo se il commit non è ancora su GitHub: crea un commit diverso 
 | `git branch` | Elenca i branch locali; l'asterisco indica quello attuale |
 | `git branch -a` | Elenca anche quelli remoti |
 | `git branch -vv` | Mostra il branch remoto collegato a ciascuno |
-| `git branch -d NOME` | Elimina un branch, solo se è già stato unito |
+| `git branch -d NOME` | Elimina un branch, solo se è già stato unito. Dopo uno squash risponde lo stesso `not fully merged`, perché su `main` i commit sono diversi: se la pull request è unita, usa `-D` |
 | `git branch -D NOME` | Lo elimina comunque: i commit non uniti possono andare persi |
 
 Online troverai spesso `git checkout NOME` e `git checkout -b NOME`: è il modo più vecchio di fare le stesse cose.
@@ -326,6 +363,7 @@ Online troverai spesso `git checkout NOME` e `git checkout -b NOME`: è il modo 
 | `git fetch` | Scarica le novità senza toccare i tuoi file |
 | `git fetch --prune` | In più dimentica i branch remoti che non esistono più |
 | `git pull` | `fetch` e poi unisce le novità al branch attuale |
+| `git merge origin/main` | Porta nel branch attuale le novità di `main`, dopo un `git fetch` |
 | `git push` | Carica i commit del branch attuale |
 | `git push -u origin HEAD` | Primo push di un branch: lo crea online con lo stesso nome e imposta l'upstream |
 | `git remote -v` | Mostra gli indirizzi dei remote |
@@ -369,7 +407,7 @@ Utile quando devi cambiare branch ma hai modifiche a metà.
 | `gh auth status` | Mostra l'account collegato e i permessi |
 | `gh auth logout` | Scollega l'account dal Mac |
 
-Il token di accesso equivale a una password: non va incollato in chat, issue o file del repository.
+Dopo l'accesso `gh` conserva un **token**, un codice che dimostra a GitHub chi sei. Equivale a una password: non va incollato in chat, issue o file del repository.
 
 ### Repository: `gh repo`
 
@@ -459,28 +497,46 @@ Prima di tutto: `git status`. Spesso suggerisce già il comando giusto.
 | Voglio buttare le modifiche a un file | `git restore FILE` (**le modifiche non salvate sono perse**) |
 | Messaggio dell'ultimo commit sbagliato, non ancora caricato | `git commit --amend -m "NUOVO TESTO"` |
 | Voglio disfare l'ultimo commit non caricato, tenendo il lavoro | `git reset --soft HEAD~1` |
-| Voglio annullare un commit già su GitHub | `git revert CODICE`: crea un nuovo commit che fa l'opposto |
+| Voglio annullare un commit già su GitHub | Da un branch nuovo, `git revert --no-edit CODICE`: crea un commit che fa l'opposto. Poi push e pull request come sempre |
 | Ho modificato i file mentre ero su `main`, senza commit | `git switch -c NOME-BRANCH`: le modifiche ti seguono |
-| Ho perso un commit | `git reflog` elenca i punti in cui sei stato, anche quelli spariti dal log |
+| Ho fatto un commit su `main` | `git switch -c NOME-BRANCH`, poi `git branch -f main origin/main`: il commit resta nel branch nuovo e `main` torna uguale a GitHub |
+| Ho perso un commit | `git reflog` elenca i punti in cui sei stato. Trova il codice del commit e lancia `git switch -c recupero CODICE` |
+| `git push` risponde `rejected` e `fetch first` | Online ci sono commit che non hai: `git pull --no-rebase --no-edit`, che li unisce ai tuoi, poi di nuovo `git push` |
+| `git switch` risponde `would be overwritten` | Hai modifiche a metà: fai un commit, oppure [mettile da parte](#mettere-da-parte-git-stash) |
 | Il terminale mostra un testo e non risponde | Sei nel visualizzatore: premi `q` |
+| Si è aperto un editor nel terminale | È `vim`: premi `Esc`, scrivi `:wq` e premi Invio per salvare; con `:q!` esci senza salvare |
 
 `git reset --hard` cancella le modifiche non salvate senza chiedere conferma: evitalo se non sei sicuro.
 
 ### Conflitti
 
-Un conflitto nasce quando due branch cambiano le stesse righe e Git non sa quale versione tenere. Non è un errore. Git segna il punto nel file:
+Un conflitto nasce quando due branch cambiano le stesse righe e Git non sa quale versione tenere. Non è un errore. Te ne accorgi dalla pull request: GitHub scrive che ci sono conflitti e blocca il merge.
+
+**1. Porta le novità di `main` nel tuo branch:**
+
+```bash
+git switch NOME-BRANCH
+git fetch
+git merge origin/main
+```
+
+**2. Apri i file elencati.** Git ha segnato i punti così:
 
     <<<<<<< HEAD
-    la versione del branch in cui ti trovi
+    la versione del tuo branch
     =======
-    la versione che stai unendo
-    >>>>>>> main
+    la versione di main
+    >>>>>>> origin/main
 
-Per risolverlo:
+Scrivi la versione finale e togli le tre righe di segni.
 
-1. apri il file e scrivi la versione finale, togliendo le tre righe di segni;
-2. `git add FILE`;
-3. `git commit` per concludere il merge.
+**3. Concludi.** `--no-edit` accetta il messaggio già pronto. La pull request si aggiorna da sola e i test ripartono.
+
+```bash
+git add FILE
+git commit --no-edit
+git push
+```
 
 Per rinunciare e tornare a prima: `git merge --abort`.
 
@@ -492,64 +548,16 @@ Cancellarlo con un nuovo commit **non basta**, perché resta nella storia. La pr
 
 ### 28 dicembre 2026: configurazione e primo commit
 
-**Accesso a GitHub.** Collega `gh` all'account tramite browser, con protocollo HTTPS.
+Configurati `gh` e l'identità nei commit, come in [La prima volta](#la-prima-volta). Il primo commit contiene la struttura iniziale. Git non salva le cartelle vuote, per questo alcune contenevano un file `.gitkeep`.
 
-```bash
-brew install gh
-gh auth login
-```
-
-**Identità nei commit.** Nome e email finiscono in ogni commit e il repository è pubblico. Per non mostrare l'email personale usiamo l'indirizzo "noreply" di GitHub. Il comando tra `$(...)` viene eseguito per primo: chiede a GitHub i dati dell'account e compone l'indirizzo.
-
-```bash
-git config --global user.name "MarcPic"
-git config --global user.email "$(gh api user --jq '"\(.id)+\(.login)@users.noreply.github.com"')"
-```
-
-**Primo commit.** Contiene la struttura iniziale: `CLAUDE.md`, `README.md`, `.gitignore`, `.editorconfig` e le cartelle vuote. Git non salva le cartelle vuote, per questo contengono un file `.gitkeep`.
-
-```bash
-git add .
-git status
-git commit -m "Aggiunge la struttura iniziale del progetto"
-```
-
-**Repository online.** Crea il repository pubblico, lo collega come `origin` e carica il commit.
+Il repository online è nato dalla cartella sul Mac: questo comando lo crea pubblico, lo collega come `origin` e carica il commit.
 
 ```bash
 gh repo create collezionisti --public --source=. --remote=origin --push
-```
-
-**Verifica.** Il log mostrava il commit `f9ffe47` con l'email noreply.
-
-```bash
-git log --format='%h %an <%ae> %s'
 ```
 
 È l'unico commit fatto direttamente su `main`: da qui in poi si passa da issue, branch e pull request.
 
 ### 28 dicembre 2026: prima issue e prima pull request
 
-Primo giro completo, usato per aggiungere queste guide (issue 1).
-
-**Issue e branch.** Il branch nasce su GitHub, collegato alla issue, e viene scaricato sul Mac. I file modificati mentre eravamo su `main` ci hanno seguito, perché non erano ancora in un commit.
-
-```bash
-gh issue create --title "Aggiungere le guide del progetto" --body "..."
-gh issue develop 1 --name 1-guide-progetto --checkout
-```
-
-**Commit e push.** Qui basta `git push`, senza `-u origin HEAD`: `gh issue develop` ha già collegato il branch locale a quello su GitHub.
-
-```bash
-git add CLAUDE.md docs
-git commit -m "Aggiunge le guide del progetto"
-git push
-```
-
-**Pull request.** `Closes #1` chiude la issue al momento del merge.
-
-```bash
-gh pr create --title "Aggiunge le guide del progetto" --body "Closes #1"
-gh pr merge --squash --delete-branch
-```
+Primo [giro completo](#ogni-modifica), usato per aggiungere queste guide (issue 1). I file modificati mentre eravamo su `main` ci hanno seguito sul branch nuovo, perché non erano ancora in un commit.

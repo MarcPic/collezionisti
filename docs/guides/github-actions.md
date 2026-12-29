@@ -12,11 +12,13 @@ Indice:
 8. [Problemi comuni](#8-problemi-comuni)
 9. [Diario del progetto](#9-diario-del-progetto)
 
+Prima di iniziare devi sapere cosa sono commit, branch, pull request e merge: li spiega [Git e GitHub](git-github.md#3-issue-branch-e-pull-request).
+
 ## 1. A cosa serve
 
 **Il problema.** I test sono utili solo se qualcuno li lancia. Se hai fretta e li salti, puoi unire a `main` codice rotto. E se dimentichi un file nel commit, sul tuo Mac tutto funziona ma per chiunque altro no.
 
-**L'idea.** A ogni modifica un computer, non una persona, controlla che tutto funzioni ancora. Si chiama **CI**, *Continuous Integration*, cioè integrazione continua. **GitHub Actions** è il servizio di GitHub che la esegue, gratuito per i repository pubblici.
+**L'idea.** A ogni modifica un computer, non una persona, controlla che tutto funzioni ancora. Si chiama **CI**, *Continuous Integration*, cioè integrazione continua. **GitHub Actions** è il servizio di GitHub che la esegue, gratuito per i repository pubblici. Spesso si legge **CI/CD**: la CD è il passo successivo, cioè pubblicare in automatico ciò che ha superato i test. Qui per ora c'è solo la CI.
 
     commit inviato su una pull request
             |
@@ -35,7 +37,7 @@ Il computer è **vuoto** ogni volta: se la prova riesce lì, nel repository c'è
 
 ## 2. L'esempio più piccolo
 
-Un file `.yml` nella cartella `.github/workflows/` è un **workflow**: GitHub lo trova e lo esegue da solo.
+Un file `.yml` nella cartella `.github/workflows/` è un **workflow**: GitHub lo trova e lo esegue da solo. È scritto in YAML, dove i rientri indicano cosa sta dentro cosa ([come si legge](spring-boot-riferimento.md#applicationyaml)).
 
 ```yaml
 name: Esempio
@@ -56,7 +58,8 @@ jobs:
 | `runs-on` | Su quale tipo di computer |
 | `steps` | I **passi** di un lavoro, uno dopo l'altro: se uno fallisce, i successivi non partono |
 | `run` | Un comando da terminale |
-| `uses` | Un'azione già pronta, scritta da altri, con la sua versione dopo `@` |
+
+Salvato come `.github/workflows/esempio.yml` in un branch con una pull request, dopo il push fa comparire un controllo chiamato `saluto`; aprendolo si legge `Ciao`. È solo una prova: elimina il file prima del merge.
 
 ## 3. Quando parte
 
@@ -95,6 +98,15 @@ Senza `branches: [main]`, un push su un branch con la pull request rispetterebbe
 
 `.github/workflows/catalog.yml` esegue i test del Catalogo e controlla che la sua immagine Docker si costruisca.
 
+Oltre a `run` usa `uses`, che richiama un'**azione** già pronta, scritta da altri: il numero dopo `@` è la versione. `with` le passa le impostazioni:
+
+```yaml
+- uses: actions/setup-java@v6
+  with:
+    distribution: temurin
+    java-version: 25
+```
+
 | Riga | Perché |
 |---|---|
 | `permissions: contents: read` | Può solo leggere il codice: per i test basta |
@@ -104,13 +116,14 @@ Senza `branches: [main]`, un push su un branch con la pull request rispetterebbe
 | `actions/checkout@v7` | Scarica il codice: all'inizio il computer è vuoto |
 | `actions/setup-java@v6` | Installa Java 25 Temurin, lo stesso del Mac |
 | `cache: maven` | Conserva le librerie tra un'esecuzione e l'altra, per non riscaricarle |
-| `./mvnw --batch-mode verify` | Lo stesso comando del Mac. `--batch-mode` toglie barre di avanzamento e domande |
-
+| `./mvnw --batch-mode verify` | Lo stesso comando del Mac. `--batch-mode` toglie colori e domande |
 | `docker build --tag ... .` | Costruisce l'immagine dal `Dockerfile`. Il punto finale è la cartella attuale. L'immagine non viene pubblicata: per ora interessa solo che si costruisca |
 
 I passi vanno in ordine: se i test falliscono, l'immagine non viene nemmeno costruita.
 
-Non servono `.env` né password: i test accendono un MongoDB temporaneo con Testcontainers, e Docker su quei computer c'è già.
+Non servono `.env` né password. I test usano **Testcontainers**, una libreria che accende in Docker un MongoDB temporaneo e lo elimina alla fine; su quei computer Docker c'è già. Se un giorno servisse una password, **non va mai scritta nel file**, che è pubblico: si salva nel sito, in **Settings** → **Secrets and variables** → **Actions**, e nel file si richiama con `${{ secrets.NOME }}`.
+
+**Per modificarlo** crea un branch, cambia il file e apri una pull request: GitHub usa la versione che c'è lì, quindi vedi subito l'effetto senza toccare `main`. Se cambi `name: Test`, aggiorna anche [la regola](#6-bloccare-il-merge-se-è-rosso).
 
 ## 5. Leggere il risultato
 
@@ -121,32 +134,26 @@ Nella pull request si vede **una riga sola**, `Catalogo / Test`, perché il lavo
             +-- Scarica il codice      i passi
             +-- Installa Java
             +-- Esegui i test
-                  +-- CatalogApplicationTests    1 test
-                  +-- CatalogItemApiTest        15 test
-                  +-- CatalogItemServiceTest     1 test
+                  +-- CatalogItemApiTest
+                  +-- CatalogItemServiceTest
+                  +-- ...
             +-- Costruisci l'immagine Docker
 
 La riga è verde solo se passano tutti: ne basta uno sbagliato per farla diventare rossa.
 
 **Per vedere i dettagli:** nella pull request clicca sul controllo, poi apri il passo **Esegui i test** e scorri in fondo.
 
-Se va tutto bene, Maven scrive quanti test ha eseguito per ogni classe:
-
-    Tests run: 15, Failures: 0, Errors: 0, Skipped: 0 -- in ...CatalogItemApiTest
-    Tests run: 17, Failures: 0, Errors: 0, Skipped: 0
-    BUILD SUCCESS
-
-Se qualcosa fallisce, scrive **quale** test, a quale riga e perché:
-
-    CatalogItemServiceTest.removesSpacesAroundTheName:24
-    expected: "2 euro"
-     but was: "  2 euro "
-    Tests run: 12, Failures: 1, Errors: 0, Skipped: 0
-    BUILD FAILURE
+Il testo è quello di Maven, lo stesso che vedi sul Mac: [come leggerlo](maven.md#6-leggere-il-risultato).
 
 Per vedere i test uno per uno, con il segno verde o rosso, è più comodo VS Code: apri il pannello **Testing**, con l'icona della provetta.
 
-**Quando è rosso:** leggi quale test è fallito, rilancialo sul Mac con `./mvnw test -Dtest=NOME_CLASSE`, correggi, fai commit e `git push`. Il controllo riparte da solo.
+**Quando è rosso:** leggi quale test è fallito e rilancialo sul Mac, con Docker Desktop acceso, dalla cartella `services/catalog`. Per esempio:
+
+```bash
+./mvnw test -Dtest=CatalogItemServiceTest
+```
+
+Correggi finché non compare `BUILD SUCCESS`, poi fai commit e `git push`. Il controllo riparte da solo.
 
 ## 6. Bloccare il merge se è rosso
 
@@ -167,8 +174,8 @@ Si trova nel sito del repository, in **Settings** → **Rules** → **Rulesets**
 | Target branches | Include default branch | È `main` |
 | Restrict deletions | sì | `main` non si può eliminare |
 | Block force pushes | sì | La storia di `main` non si può riscrivere |
-| Require a pull request before merging | sì, con `0` approvazioni | Non puoi approvare le tue pull request: con `1`, da solo, non uniresti più niente |
-| Require status checks to pass | sì, con `Test` nell'elenco | Se l'elenco è vuoto non controlla niente |
+| Require a pull request before merging | sì, con `0` approvazioni | GitHub non permette di approvare le proprie pull request: con `1`, da solo, non uniresti più niente |
+| Require status checks to pass | sì, con `Test` nell'elenco: premi **Add checks**, scrivi `Test` e selezionalo | Se l'elenco è vuoto non controlla niente |
 | Require branches to be up to date | no | Serve quando più persone lavorano insieme |
 
 Alla fine **Create**, o **Save changes** se la stai modificando: uscendo senza salvare le spunte si perdono.
@@ -178,6 +185,8 @@ Per controllare dal terminale quali regole valgono su `main`:
 ```bash
 gh ruleset check main
 ```
+
+Devono comparire quattro regole: `deletion`, `non_fast_forward` (il force push), `pull_request` e `required_status_checks` con `context:Test`.
 
 ## 7. I comandi
 
